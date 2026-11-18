@@ -1,5 +1,14 @@
 # G1 Tablecloth Manipulation
 
+## Technical documentation
+
+The English documentation below describes the source-inspected implementation as of 2026-11-13. It distinguishes implemented behavior, historical verification reports, and unverified integration. The historical notes below are preserved; their successful-test claims were not independently reproduced for this documentation baseline.
+
+- [Architecture and ROS interfaces](../../docs/architecture.md)
+- [Perception, calibration, and reconstruction](../../docs/perception.md)
+- [Motion planning and execution boundaries](../../docs/motion.md)
+- [Development and verification procedures](../../docs/development.md)
+
 Unitree G1によるテーブルクロスの認識・把持・展開を目的としたROS 2プロジェクト。
 
 ## 開発環境
