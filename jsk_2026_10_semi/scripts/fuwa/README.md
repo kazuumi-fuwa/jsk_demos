@@ -11,6 +11,8 @@ The English documentation below describes the source-inspected implementation as
 
 Unitree G1によるテーブルクロスの認識・把持・展開を目的としたROS 2プロジェクト。
 
+机上の布の検出から計画確認までの手順は [TABLETOP_REACH.md](TABLETOP_REACH.md) を参照。
+
 ## 開発環境
 
 - Ubuntu 24.04

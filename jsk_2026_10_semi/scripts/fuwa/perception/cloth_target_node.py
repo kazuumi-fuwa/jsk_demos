@@ -44,9 +44,9 @@ class ClothTargetNode(Node):
     def __init__(self):
         super().__init__('cloth_target_node')
         for key, value in {
-            'depth_topic': '/camera/camera/depth/image_rect_raw',
-            'color_info_topic': '/camera/camera/color/camera_info',
-            'depth_info_topic': '/camera/camera/depth/camera_info',
+            'depth_topic': '/head_camera/d435/depth/image_rect_raw',
+            'color_info_topic': '/head_camera/d435/color/camera_info',
+            'depth_info_topic': '/head_camera/d435/depth/camera_info',
             'depth_scale_m_per_unit': 0.0,  # MUST verify driver/SDK; no default guess
             'pelvis_frame': 'pelvis',
             'corner': 'top_right',

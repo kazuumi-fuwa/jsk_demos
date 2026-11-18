@@ -207,7 +207,7 @@ class ClothTracker(Node):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument('--image-topic', default='/camera/camera/color/image_raw')
+    p.add_argument('--image-topic', default='/head_camera/d435/color/image_raw')
     p.add_argument('--chunk-size', type=int, default=4)
     p.add_argument('--queue-size', type=int, default=12)
     args = p.parse_args()

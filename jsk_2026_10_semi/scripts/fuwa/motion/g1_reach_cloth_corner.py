@@ -106,7 +106,7 @@ class CornerReach(Node):
         self.create_subscription(JointState, args.joint_states_topic,
                                  self.on_joints, qos_profile_sensor_data)
         self.planner = ActionClient(self, MoveGroup, '/move_action')
-        self.executor = ActionClient(self, ExecuteTrajectory, '/execute_trajectory')
+        self.execution_client = ActionClient(self, ExecuteTrajectory, '/execute_trajectory')
         self.scene_client = self.create_client(GetPlanningScene, '/get_planning_scene')
         qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.display = self.create_publisher(DisplayTrajectory, '/display_planned_path', qos)
@@ -272,7 +272,7 @@ class CornerReach(Node):
         return False
 
     def revalidate(self, plan, obs):
-        if not self.executor.wait_for_server(timeout_sec=5.0):
+        if not self.execution_client.wait_for_server(timeout_sec=5.0):
             raise RuntimeError('/execute_trajectory unavailable')
         # Obtain new samples after confirmation instead of approving an old cached target.
         after_ns = self.now_ns()
@@ -305,7 +305,7 @@ class CornerReach(Node):
         goal.trajectory.joint_trajectory.header.stamp.nanosec = 0
         if self.args.controllers:
             goal.controller_names = self.args.controllers
-        self.action(self.executor, goal, self.args.execution_timeout)
+        self.action(self.execution_client, goal, self.args.execution_timeout)
         print('MoveIt reported trajectory completion. This does not verify contact or grasp.')
 
 
