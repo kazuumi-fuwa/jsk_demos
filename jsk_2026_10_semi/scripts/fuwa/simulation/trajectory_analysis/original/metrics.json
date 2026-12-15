@@ -1,0 +1,19 @@
+{
+  "coverage_fraction": 0.9864,
+  "center_offset_xy_m": [
+    -0.009325901628171984,
+    0.008167568282030739
+  ],
+  "min_vertex_z_m": 0.6905090196097091,
+  "coverage_grid_resolution": 100,
+  "coverage_height_tolerance_m": 0.025,
+  "max_edge_ratio_sampled": 1.2590312349618484,
+  "edge_sample_interval_s": 0.01,
+  "floor_contact": false,
+  "table_contact": true,
+  "min_contact_distance_m": -0.0037318553029263186,
+  "simulation_time": 55.516999999961314,
+  "wall_seconds": 18.351563739000085,
+  "max_abs_joint_velocity": 0.001859586998752389,
+  "mujoco_version": "3.3.7"
+}

@@ -1,0 +1,195 @@
+{
+  "initial_hands_xyz_m": [
+    [
+      -0.05871996822297302,
+      0.17865346782706426,
+      0.8880960104517277
+    ],
+    [
+      -0.05871996822297302,
+      -0.17864346782706425,
+      0.8880960104517277
+    ]
+  ],
+  "initial_contacts": [],
+  "waypoints": [
+    {
+      "success": false,
+      "reason": "position-only IK did not converge within iteration budget",
+      "errors_m": [
+        0.026428327108647388,
+        0.026431964483611008
+      ],
+      "contacts": [],
+      "iterations": 200,
+      "name": "original_initial",
+      "target_xyz_m": [
+        [
+          -0.73,
+          0.3,
+          1.1
+        ],
+        [
+          -0.73,
+          -0.3,
+          1.1
+        ]
+      ],
+      "target_separation_m": 0.6
+    },
+    {
+      "success": true,
+      "reason": "position-only IK; sampled collision check",
+      "errors_m": [
+        0.001380595600177037,
+        0.0013805245965357747
+      ],
+      "contacts": [],
+      "iterations": 10,
+      "joint_positions": {
+        "left_shoulder_pitch_joint": 0.1169453231596525,
+        "left_shoulder_roll_joint": 0.38541094863792774,
+        "left_shoulder_yaw_joint": 0.7829444937727483,
+        "left_elbow_joint": -0.7201388960038542,
+        "left_wrist_roll_joint": 0.016262282129727485,
+        "left_wrist_pitch_joint": -0.25829803597656986,
+        "left_wrist_yaw_joint": 0.19226824857039454,
+        "right_shoulder_pitch_joint": 0.1169471637319849,
+        "right_shoulder_roll_joint": -0.3854364174610499,
+        "right_shoulder_yaw_joint": -0.7829774308914921,
+        "right_elbow_joint": -0.7200965308912504,
+        "right_wrist_roll_joint": -0.016257668544679235,
+        "right_wrist_pitch_joint": -0.25828221641213167,
+        "right_wrist_yaw_joint": -0.19226954921461847
+      },
+      "hand_separation_m": 0.5976488342757598,
+      "near_joint_limits": [],
+      "name": "approach_near_edge",
+      "target_xyz_m": [
+        [
+          -0.21,
+          0.3,
+          1.1
+        ],
+        [
+          -0.21,
+          -0.3,
+          1.1
+        ]
+      ],
+      "target_separation_m": 0.6
+    },
+    {
+      "success": false,
+      "reason": "collision at IK solution",
+      "errors_m": [
+        0.0021912424655697025,
+        0.002191236874783108
+      ],
+      "contacts": [
+        {
+          "kind": "self",
+          "bodies": [
+            "torso_link",
+            "left_shoulder_yaw_link"
+          ],
+          "geoms": [
+            "",
+            ""
+          ],
+          "distance_m": -0.007195537745015943
+        },
+        {
+          "kind": "self",
+          "bodies": [
+            "torso_link",
+            "right_shoulder_yaw_link"
+          ],
+          "geoms": [
+            "",
+            ""
+          ],
+          "distance_m": -0.007231217250550957
+        }
+      ],
+      "iterations": 6,
+      "name": "lower_free_edge",
+      "target_xyz_m": [
+        [
+          -0.21,
+          0.3,
+          0.9
+        ],
+        [
+          -0.21,
+          -0.3,
+          0.9
+        ]
+      ],
+      "target_separation_m": 0.6
+    },
+    {
+      "success": false,
+      "reason": "position-only IK did not converge within iteration budget",
+      "errors_m": [
+        0.08300609925858855,
+        0.08300951652988543
+      ],
+      "contacts": [],
+      "iterations": 200,
+      "name": "draw_across_table",
+      "target_xyz_m": [
+        [
+          0.15,
+          0.3,
+          0.9
+        ],
+        [
+          0.15,
+          -0.3,
+          0.9
+        ]
+      ],
+      "target_separation_m": 0.6
+    },
+    {
+      "success": false,
+      "reason": "position-only IK did not converge within iteration budget",
+      "errors_m": [
+        0.13585196382813244,
+        0.13585491410519496
+      ],
+      "contacts": [],
+      "iterations": 200,
+      "name": "release_position",
+      "target_xyz_m": [
+        [
+          0.21,
+          0.3,
+          0.9
+        ],
+        [
+          0.21,
+          -0.3,
+          0.9
+        ]
+      ],
+      "target_separation_m": 0.6
+    }
+  ],
+  "ik_success_count": 1,
+  "ik_total": 5,
+  "limitations": "position-only; 31 sampled joint states; collision shapes from URDF and exclusions from SRDF; no motion, wrist orientation, dynamics, or cloth grasp verified",
+  "scene": {
+    "pelvis_position_m": [
+      -0.30000000000000004,
+      0.0,
+      0.7928637524222113
+    ],
+    "pelvis_yaw_rad": 0.0,
+    "foot_collision_bottom_m": 0.001,
+    "srdf_exclusions": 194,
+    "scene_has_unattached_cloth": false,
+    "urdf": "/home/mech-user/semi_ws/src/unitreerobotics/unitree_ros/robots/g1_description/g1_29dof_rev_1_0_with_inspire_hand_DFQ.urdf"
+  }
+}

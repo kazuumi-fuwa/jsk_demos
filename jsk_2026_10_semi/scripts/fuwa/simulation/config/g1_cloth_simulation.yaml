@@ -1,0 +1,24 @@
+# SIMULATION ONLY: zero lower body/waist, base fixed. Dimensions are not measured.
+model:
+  description_dir: /home/mech-user/semi_ws/src/unitreerobotics/unitree_ros/robots/g1_description
+  srdf: /home/mech-user/semi_ws/src/jsk-ros-pkg/g1_ros/g1_moveit_config/config/g1_inspire_dfq.srdf
+  urdf_name: g1_29dof_rev_1_0_with_inspire_hand_DFQ.urdf
+robot:
+  # Base x = table near edge - near_edge_distance_m. y and yaw in world.
+  near_edge_distance_m: 0.30
+  base_x_m: null  # optional absolute world X; null uses near_edge_distance_m
+  base_y_m: 0.0
+  base_yaw_rad: 0.0
+  floor_clearance_m: 0.001
+  # Fixed lower body, waist, and fingers use URDF zero; these are arm joint overrides only.
+  initial_arm_positions: {}
+  # Grasp point expressed in each Inspire palm body frame. Placeholder, not calibration.
+  left_grasp_offset_m: [0.03, 0.0, 0.0]
+  right_grasp_offset_m: [0.03, 0.0, 0.0]
+ik:
+  position_tolerance_m: 0.01
+  damping: 0.05
+  max_step_rad: 0.12
+  max_iterations: 200
+  collision_margin_m: 0.001
+cloth_config: simulation/config/cloth_simulation.yaml

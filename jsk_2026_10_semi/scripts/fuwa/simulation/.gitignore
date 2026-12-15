@@ -1,0 +1,5 @@
+.venv/
+results/
+__pycache__/
+trajectory_analysis/*/positions.csv
+trajectory_analysis/*/final_state.npz

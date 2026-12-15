@@ -1,0 +1,13 @@
+# Exploratory kinematic sampling only; values are not laboratory measurements.
+x_range_m: [-0.40, 0.30]
+z_range_m: [0.70, 1.20]
+x_samples: 8
+z_samples: 6
+hand_separation_m: 0.60
+distances_m: [0.10, 0.15, 0.20, 0.25, 0.30, 0.35]
+orientation_tolerance_rad: 0.10
+orientation_weight_m_per_rad: 0.15
+# null = each palm's initial world orientation; or specify normalized world quaternion [w,x,y,z].
+left_orientation_wxyz: null
+right_orientation_wxyz: null
+# These orientations are not calibrated grasp orientations.

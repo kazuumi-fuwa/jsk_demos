@@ -1,0 +1,23 @@
+# Simulation-only experimental waypoints; not robot commands.
+frame_id: mujoco_world
+initial_wait_s: 1.334
+max_speed_m_s: 0.05
+waypoints:
+- name: approach_near_edge
+  x: -0.21
+  z: 1.1
+  hold_s: 2.166
+- name: lower_free_edge
+  x: -0.21
+  z: 0.9
+  hold_s: 1.7
+- name: draw_across_table
+  x: 0.15
+  z: 0.9
+  hold_s: 4.033
+- name: release_position
+  x: 0.21
+  z: 0.9
+  hold_s: 2.984
+settle_s: 8.515
+reference_config_sha256: a1e435a2f9adbf6a87383b2bac5dbffbd523d5f1e759008e8f168b23c3707aac

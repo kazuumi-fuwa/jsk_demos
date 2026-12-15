@@ -1,0 +1,37 @@
+# Fill in measured/reviewed values. This template is intentionally not runnable.
+frame_id: pelvis
+planning:
+  group: both_arms_with_waist
+  left_tip_link: left_wrist_yaw_link
+  right_tip_link: right_wrist_yaw_link
+  velocity_scale: 0.05
+  acceleration_scale: 0.05
+  timeout: 30.0
+  position_tolerance: 0.01
+  orientation_tolerance: 0.1
+  waist_tolerance: 0.001
+workspace:
+  min: null
+  max: null
+required_objects: null
+hands:
+  min_distance: null
+  max_distance: null
+  max_height_difference: null
+stages:
+  lift:
+    left: {position: null, orientation: null}
+    right: {position: null, orientation: null}
+  stretch:
+    left: {position: null, orientation: null}
+    right: {position: null, orientation: null}
+  reach:
+    left: {position: null, orientation: null}
+    right: {position: null, orientation: null}
+  lower:
+    left: {position: null, orientation: null}
+    right: {position: null, orientation: null}
+  pull:
+    left: {position: null, orientation: null}
+    right: {position: null, orientation: null}
+# RELEASE and RETREAT are conceptual stages only; no hand or retreat commands.

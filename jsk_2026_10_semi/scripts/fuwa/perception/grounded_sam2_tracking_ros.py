@@ -8,6 +8,7 @@ Do not run together with grounded_sam2_ros.py (same publishers).
 import argparse
 import contextlib
 import queue
+import sys
 import tempfile
 import threading
 import time
@@ -73,7 +74,7 @@ class ClothTracker(Node):
         h, w = bgr.shape[:2]
         rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
         inputs = self.processor(images=PILImage.fromarray(rgb),
-                                text=PROMPT, return_tensors='pt').to(self.device)
+                                text=self.args.prompt, return_tensors='pt').to(self.device)
         with torch.inference_mode():
             outputs = self.dino(**inputs)
         detections = self.processor.post_process_grounded_object_detection(
@@ -210,10 +211,11 @@ def main():
     p.add_argument('--image-topic', default='/head_camera/d435/color/image_raw')
     p.add_argument('--chunk-size', type=int, default=4)
     p.add_argument('--queue-size', type=int, default=12)
-    args = p.parse_args()
+    p.add_argument('--prompt', default=PROMPT)
+    args, ros_args = p.parse_known_args()
     if args.chunk_size < 2 or args.queue_size < args.chunk_size:
         p.error('Require 2 <= chunk-size <= queue-size')
-    rclpy.init()
+    rclpy.init(args=[sys.argv[0]] + ros_args)
     node = None
     try:
         node = ClothTracker(args)

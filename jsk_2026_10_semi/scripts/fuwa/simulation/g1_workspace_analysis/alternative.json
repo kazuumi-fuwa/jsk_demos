@@ -1,0 +1,236 @@
+{
+  "plan": {
+    "base_distance_m": 0.1,
+    "hand_separation_m": 0.6,
+    "mode": "pose",
+    "waypoints": [
+      {
+        "name": "initial_grasp",
+        "x": -0.21,
+        "z": 1.1
+      },
+      {
+        "name": "lower_free_edge",
+        "x": -0.21,
+        "z": 0.9
+      },
+      {
+        "name": "advance",
+        "x": -0.1,
+        "z": 0.9
+      },
+      {
+        "name": "release_candidate",
+        "x": 0.0,
+        "z": 0.9
+      }
+    ]
+  },
+  "scene": {
+    "pelvis_position_m": [
+      -0.30000000000000004,
+      0.0,
+      0.7928637524222113
+    ],
+    "pelvis_yaw_rad": 0.0,
+    "foot_collision_bottom_m": 0.001,
+    "srdf_exclusions": 194,
+    "scene_has_unattached_cloth": false,
+    "urdf": "/home/mech-user/semi_ws/src/unitreerobotics/unitree_ros/robots/g1_description/g1_29dof_rev_1_0_with_inspire_hand_DFQ.urdf"
+  },
+  "initial_contacts": [],
+  "steps": [
+    {
+      "name": "initial_grasp",
+      "target_xyz_m": [
+        [
+          -0.21,
+          0.3,
+          1.1
+        ],
+        [
+          -0.21,
+          -0.3,
+          1.1
+        ]
+      ],
+      "success": true,
+      "reason": "IK succeeded; sampled joint path collision check",
+      "errors_m": [
+        0.007418876553494587,
+        0.007416731181766659
+      ],
+      "orientation_errors_rad": [
+        0.053395553567013525,
+        0.053382388581590334
+      ],
+      "contacts": [],
+      "iterations": 19,
+      "mode": "pose",
+      "joint_positions": {
+        "left_shoulder_pitch_joint": 0.25061813890296997,
+        "left_shoulder_roll_joint": 0.6914274270151592,
+        "left_shoulder_yaw_joint": 1.4274804128268788,
+        "left_elbow_joint": -0.9407409718658157,
+        "left_wrist_roll_joint": -1.5407962682186638,
+        "left_wrist_pitch_joint": 1.216063012090685,
+        "left_wrist_yaw_joint": 0.013932735437082802,
+        "right_shoulder_pitch_joint": 0.2506481629886195,
+        "right_shoulder_roll_joint": -0.6914504800993648,
+        "right_shoulder_yaw_joint": -1.4274795889485101,
+        "right_elbow_joint": -0.9406935080139315,
+        "right_wrist_roll_joint": 1.5407593302715896,
+        "right_wrist_pitch_joint": 1.216037533331556,
+        "right_wrist_yaw_joint": -0.013884607165840696
+      },
+      "hand_separation_m": 0.608002116479287,
+      "near_joint_limits": []
+    },
+    {
+      "name": "lower_free_edge",
+      "target_xyz_m": [
+        [
+          -0.21,
+          0.3,
+          0.9
+        ],
+        [
+          -0.21,
+          -0.3,
+          0.9
+        ]
+      ],
+      "success": true,
+      "reason": "IK succeeded; sampled joint path collision check",
+      "errors_m": [
+        0.008672371811766033,
+        0.008671478401947454
+      ],
+      "orientation_errors_rad": [
+        0.05892100338913763,
+        0.05891283873584759
+      ],
+      "contacts": [],
+      "iterations": 14,
+      "mode": "pose",
+      "joint_positions": {
+        "left_shoulder_pitch_joint": 0.5047329433692892,
+        "left_shoulder_roll_joint": -0.06988990247306015,
+        "left_shoulder_yaw_joint": 0.6670112491445088,
+        "left_elbow_joint": -0.4728050422485298,
+        "left_wrist_roll_joint": -0.2704397220440471,
+        "left_wrist_pitch_joint": 0.12071754666110368,
+        "left_wrist_yaw_joint": -0.7485740758626644,
+        "right_shoulder_pitch_joint": 0.5047126080507119,
+        "right_shoulder_roll_joint": 0.06985580033436105,
+        "right_shoulder_yaw_joint": -0.6670447541985142,
+        "right_elbow_joint": -0.47275907488905267,
+        "right_wrist_roll_joint": 0.2704626629787242,
+        "right_wrist_pitch_joint": 0.12070428111280346,
+        "right_wrist_yaw_joint": 0.7485921197718208
+      },
+      "hand_separation_m": 0.5962706519213271,
+      "near_joint_limits": []
+    },
+    {
+      "name": "advance",
+      "target_xyz_m": [
+        [
+          -0.1,
+          0.3,
+          0.9
+        ],
+        [
+          -0.1,
+          -0.3,
+          0.9
+        ]
+      ],
+      "success": true,
+      "reason": "IK succeeded; sampled joint path collision check",
+      "errors_m": [
+        0.004327558478787417,
+        0.004327567450867191
+      ],
+      "orientation_errors_rad": [
+        0.014146013058519187,
+        0.014145651783339352
+      ],
+      "contacts": [],
+      "iterations": 4,
+      "mode": "pose",
+      "joint_positions": {
+        "left_shoulder_pitch_joint": 0.05570617211216633,
+        "left_shoulder_roll_joint": 0.06436418465579033,
+        "left_shoulder_yaw_joint": 0.5642364392453355,
+        "left_elbow_joint": -0.12284883434711644,
+        "left_wrist_roll_joint": -0.08576640299665847,
+        "left_wrist_pitch_joint": 0.1249024258320442,
+        "left_wrist_yaw_joint": -0.5727101684572026,
+        "right_shoulder_pitch_joint": 0.05569428046678228,
+        "right_shoulder_roll_joint": -0.06439894601446429,
+        "right_shoulder_yaw_joint": -0.5642607381387756,
+        "right_elbow_joint": -0.12281074952639218,
+        "right_wrist_roll_joint": 0.08578974970800973,
+        "right_wrist_pitch_joint": 0.12489406055949256,
+        "right_wrist_yaw_joint": 0.5727296131868065
+      },
+      "hand_separation_m": 0.596619914075091,
+      "near_joint_limits": []
+    },
+    {
+      "name": "release_candidate",
+      "target_xyz_m": [
+        [
+          0.0,
+          0.3,
+          0.9
+        ],
+        [
+          0.0,
+          -0.3,
+          0.9
+        ]
+      ],
+      "success": true,
+      "reason": "IK succeeded; sampled joint path collision check",
+      "errors_m": [
+        0.009201227018423516,
+        0.009201630656409738
+      ],
+      "orientation_errors_rad": [
+        0.026184765269036653,
+        0.02618578491680086
+      ],
+      "contacts": [],
+      "iterations": 5,
+      "mode": "pose",
+      "joint_positions": {
+        "left_shoulder_pitch_joint": -0.3871512532453879,
+        "left_shoulder_roll_joint": 0.19592704956365403,
+        "left_shoulder_yaw_joint": 0.5313435262923033,
+        "left_elbow_joint": 0.47012176245453857,
+        "left_wrist_roll_joint": 0.007732797494955836,
+        "left_wrist_pitch_joint": -0.017061286604244767,
+        "left_wrist_yaw_joint": -0.46202844888174166,
+        "right_shoulder_pitch_joint": -0.3871625654230877,
+        "right_shoulder_roll_joint": -0.1959610228782691,
+        "right_shoulder_yaw_joint": -0.531357741643779,
+        "right_elbow_joint": 0.4701656025253649,
+        "right_wrist_roll_joint": -0.007716832853290093,
+        "right_wrist_pitch_joint": -0.01707735501103899,
+        "right_wrist_yaw_joint": 0.46205060779041773
+      },
+      "hand_separation_m": 0.5944296882464261,
+      "near_joint_limits": []
+    }
+  ],
+  "all_success": true,
+  "orientation_target": "initial palm orientation unless explicitly set in workspace config",
+  "limitations": [
+    "31-sample joint interpolation only",
+    "not a continuous collision guarantee",
+    "no cloth, grasp physics, timing or controller",
+    "pelvis collision geometry absent"
+  ]
+}

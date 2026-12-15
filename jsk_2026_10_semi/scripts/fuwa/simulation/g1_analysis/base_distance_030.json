@@ -1,0 +1,328 @@
+{
+  "initial_hands_xyz_m": [
+    [
+      -0.25871996822297305,
+      0.17865346782706426,
+      0.8880960104517277
+    ],
+    [
+      -0.258719968222973,
+      -0.17864346782706425,
+      0.8880960104517277
+    ]
+  ],
+  "initial_contacts": [],
+  "waypoints": [
+    {
+      "success": false,
+      "reason": "collision at IK solution",
+      "errors_m": [
+        0.009479267681250287,
+        0.009479343467221022
+      ],
+      "contacts": [
+        {
+          "kind": "self",
+          "bodies": [
+            "left_shoulder_roll_link",
+            "torso_link"
+          ],
+          "geoms": [
+            "",
+            ""
+          ],
+          "distance_m": -0.0030448442061484907
+        },
+        {
+          "kind": "self",
+          "bodies": [
+            "right_shoulder_roll_link",
+            "torso_link"
+          ],
+          "geoms": [
+            "",
+            ""
+          ],
+          "distance_m": -0.0030470161561446584
+        }
+      ],
+      "iterations": 18,
+      "name": "original_initial",
+      "target_xyz_m": [
+        [
+          -0.73,
+          0.3,
+          1.1
+        ],
+        [
+          -0.73,
+          -0.3,
+          1.1
+        ]
+      ],
+      "target_separation_m": 0.6
+    },
+    {
+      "success": true,
+      "reason": "position-only IK; sampled collision check",
+      "errors_m": [
+        0.0021732039024687723,
+        0.0021733741194043896
+      ],
+      "contacts": [],
+      "iterations": 6,
+      "joint_positions": {
+        "left_shoulder_pitch_joint": -0.6034991021761752,
+        "left_shoulder_roll_joint": 0.46349593111362325,
+        "left_shoulder_yaw_joint": 0.3676840658698507,
+        "left_elbow_joint": 0.04696147886234354,
+        "left_wrist_roll_joint": -0.01718352195762119,
+        "left_wrist_pitch_joint": 0.04270276935054973,
+        "left_wrist_yaw_joint": -0.032570068908567104,
+        "right_shoulder_pitch_joint": -0.6035048972552939,
+        "right_shoulder_roll_joint": -0.4635206700271763,
+        "right_shoulder_yaw_joint": -0.36770271289669354,
+        "right_elbow_joint": 0.04699219060592339,
+        "right_wrist_roll_joint": 0.017187856912359648,
+        "right_wrist_pitch_joint": 0.04271472206706388,
+        "right_wrist_yaw_joint": 0.032573024630561234
+      },
+      "hand_separation_m": 0.5985012027292104,
+      "near_joint_limits": [],
+      "name": "approach_near_edge",
+      "target_xyz_m": [
+        [
+          -0.21,
+          0.3,
+          1.1
+        ],
+        [
+          -0.21,
+          -0.3,
+          1.1
+        ]
+      ],
+      "target_separation_m": 0.6
+    },
+    {
+      "success": true,
+      "reason": "position-only IK; sampled collision check",
+      "errors_m": [
+        0.0028063363959793647,
+        0.0028065359963098213
+      ],
+      "contacts": [],
+      "iterations": 5,
+      "joint_positions": {
+        "left_shoulder_pitch_joint": -0.3586548432726093,
+        "left_shoulder_roll_joint": 0.2814929273400889,
+        "left_shoulder_yaw_joint": 0.3369433408895104,
+        "left_elbow_joint": 0.4315359422319444,
+        "left_wrist_roll_joint": -0.06845304560800446,
+        "left_wrist_pitch_joint": 0.1849954956973946,
+        "left_wrist_yaw_joint": -0.06787337840535401,
+        "right_shoulder_pitch_joint": -0.3586723456134339,
+        "right_shoulder_roll_joint": -0.28151746207480977,
+        "right_shoulder_yaw_joint": -0.336965172680416,
+        "right_elbow_joint": 0.4315725405589169,
+        "right_wrist_roll_joint": 0.0684581332943516,
+        "right_wrist_pitch_joint": 0.18500855599885363,
+        "right_wrist_yaw_joint": 0.06788043966150253
+      },
+      "hand_separation_m": 0.5975910942896723,
+      "near_joint_limits": [],
+      "name": "lower_free_edge",
+      "target_xyz_m": [
+        [
+          -0.21,
+          0.3,
+          0.9
+        ],
+        [
+          -0.21,
+          -0.3,
+          0.9
+        ]
+      ],
+      "target_separation_m": 0.6
+    },
+    {
+      "success": false,
+      "reason": "position-only IK did not converge within iteration budget",
+      "errors_m": [
+        0.2641229959895523,
+        0.26412546282451765
+      ],
+      "contacts": [],
+      "iterations": 200,
+      "name": "draw_across_table",
+      "target_xyz_m": [
+        [
+          0.15,
+          0.3,
+          0.9
+        ],
+        [
+          0.15,
+          -0.3,
+          0.9
+        ]
+      ],
+      "target_separation_m": 0.6
+    },
+    {
+      "success": false,
+      "reason": "position-only IK did not converge within iteration budget",
+      "errors_m": [
+        0.3201519293062336,
+        0.3201541582867281
+      ],
+      "contacts": [],
+      "iterations": 200,
+      "name": "release_position",
+      "target_xyz_m": [
+        [
+          0.21,
+          0.3,
+          0.9
+        ],
+        [
+          0.21,
+          -0.3,
+          0.9
+        ]
+      ],
+      "target_separation_m": 0.6
+    }
+  ],
+  "ik_success_count": 2,
+  "ik_total": 5,
+  "limitations": "position-only; 31 sampled joint states; collision shapes from URDF and exclusions from SRDF; no motion, wrist orientation, dynamics, or cloth grasp verified",
+  "scene": {
+    "pelvis_position_m": [
+      -0.5,
+      0.0,
+      0.7928637524222113
+    ],
+    "pelvis_yaw_rad": 0.0,
+    "foot_collision_bottom_m": 0.001,
+    "srdf_exclusions": 194,
+    "scene_has_unattached_cloth": false,
+    "urdf": "/home/mech-user/semi_ws/src/unitreerobotics/unitree_ros/robots/g1_description/g1_29dof_rev_1_0_with_inspire_hand_DFQ.urdf"
+  },
+  "independent_multistart": {
+    "seed": 42,
+    "maximum_trials_per_target": 12,
+    "results": [
+      {
+        "name": "original_initial",
+        "target_xyz_m": [
+          [
+            -0.73,
+            0.3,
+            1.1
+          ],
+          [
+            -0.73,
+            -0.3,
+            1.1
+          ]
+        ],
+        "attempted": 1,
+        "seeds_skipped_for_collision": 0,
+        "reasons": {
+          "position-only IK; sampled collision check": 1
+        },
+        "solution": {
+          "success": true,
+          "reason": "position-only IK; sampled collision check",
+          "errors_m": [
+            0.006210972432984836,
+            0.00831676260094146
+          ],
+          "contacts": [],
+          "iterations": 14,
+          "joint_positions": {
+            "left_shoulder_pitch_joint": 1.4871732964880697,
+            "left_shoulder_roll_joint": 0.0590948902121305,
+            "left_shoulder_yaw_joint": 1.3461216273727337,
+            "left_elbow_joint": -0.4571082615876647,
+            "left_wrist_roll_joint": -0.6571055571814437,
+            "left_wrist_pitch_joint": 0.9631380281743078,
+            "left_wrist_yaw_joint": 0.9931818177677699,
+            "right_shoulder_pitch_joint": 2.3816540140411346,
+            "right_shoulder_roll_joint": -0.25974540205007113,
+            "right_shoulder_yaw_joint": -0.6518553692038357,
+            "right_elbow_joint": -0.3792040688920999,
+            "right_wrist_roll_joint": 0.8442537545626128,
+            "right_wrist_pitch_joint": 0.01834984549429266,
+            "right_wrist_yaw_joint": 0.48755801503264984
+          },
+          "hand_separation_m": 0.592437304812542,
+          "near_joint_limits": []
+        },
+        "seed_joint_positions": {
+          "left_shoulder_pitch_joint": 0.684238628631463,
+          "left_shoulder_roll_joint": 0.04848077255797767,
+          "left_shoulder_yaw_joint": 0.9388093543279992,
+          "left_elbow_joint": 0.5718257000464487,
+          "left_wrist_roll_joint": -0.8003715509490199,
+          "left_wrist_pitch_joint": 0.7678589931529278,
+          "left_wrist_yaw_joint": 0.42159176908428564,
+          "right_shoulder_pitch_joint": 0.7191079863365717,
+          "right_shoulder_roll_joint": -0.8797910423078532,
+          "right_shoulder_yaw_joint": -0.1298896145894053,
+          "right_elbow_joint": 0.05884953646453861,
+          "right_wrist_roll_joint": 0.8416744463069894,
+          "right_wrist_pitch_joint": 0.2322601658118273,
+          "right_wrist_yaw_joint": 0.521076031312826
+        }
+      },
+      {
+        "name": "draw_across_table",
+        "target_xyz_m": [
+          [
+            0.15,
+            0.3,
+            0.9
+          ],
+          [
+            0.15,
+            -0.3,
+            0.9
+          ]
+        ],
+        "attempted": 6,
+        "seeds_skipped_for_collision": 6,
+        "reasons": {
+          "position-only IK did not converge within iteration budget": 6
+        },
+        "solution": null,
+        "seed_joint_positions": null
+      },
+      {
+        "name": "release_position",
+        "target_xyz_m": [
+          [
+            0.21,
+            0.3,
+            0.9
+          ],
+          [
+            0.21,
+            -0.3,
+            0.9
+          ]
+        ],
+        "attempted": 2,
+        "seeds_skipped_for_collision": 10,
+        "reasons": {
+          "position-only IK did not converge within iteration budget": 2
+        },
+        "solution": null,
+        "seed_joint_positions": null
+      }
+    ],
+    "warning": "Each random seed is independent. No path from configured initial state has been checked."
+  }
+}

@@ -1,0 +1,1066 @@
+[
+  {
+    "x": -0.4,
+    "z": 0.7,
+    "success": false,
+    "reason": "IK did not converge within iteration budget",
+    "mode": "pose",
+    "errors_m": [
+      0.26469820059299903,
+      0.05239326108054283
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.20053280855969097
+    ],
+    "contacts": [],
+    "iterations": 200
+  },
+  {
+    "x": -0.30000000000000004,
+    "z": 0.7,
+    "success": false,
+    "reason": "IK did not converge within iteration budget",
+    "mode": "pose",
+    "errors_m": [
+      0.22761619239800618,
+      0.06944295202340377
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.23835345659605525
+    ],
+    "contacts": [],
+    "iterations": 200
+  },
+  {
+    "x": -0.20000000000000004,
+    "z": 0.7,
+    "success": false,
+    "reason": "IK did not converge within iteration budget",
+    "mode": "pose",
+    "errors_m": [
+      0.2314154806540841,
+      0.11317443989681106
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.22176180389825711
+    ],
+    "contacts": [],
+    "iterations": 200
+  },
+  {
+    "x": -0.10000000000000003,
+    "z": 0.7,
+    "success": false,
+    "reason": "IK did not converge within iteration budget",
+    "mode": "pose",
+    "errors_m": [
+      0.27440320393711765,
+      0.17342979673187697
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.191396695275369
+    ],
+    "contacts": [],
+    "iterations": 200
+  },
+  {
+    "x": -5.551115123125783e-17,
+    "z": 0.7,
+    "success": false,
+    "reason": "IK did not converge within iteration budget",
+    "mode": "pose",
+    "errors_m": [
+      0.34211271823121386,
+      0.24178093736372827
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.18777107396907217
+    ],
+    "contacts": [],
+    "iterations": 200
+  },
+  {
+    "x": 0.09999999999999992,
+    "z": 0.7,
+    "success": false,
+    "reason": "IK did not converge within iteration budget",
+    "mode": "pose",
+    "errors_m": [
+      0.42282987787069226,
+      0.3191884791268865
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.184148370919157
+    ],
+    "contacts": [],
+    "iterations": 200
+  },
+  {
+    "x": 0.19999999999999996,
+    "z": 0.7,
+    "success": false,
+    "reason": "IK did not converge within iteration budget",
+    "mode": "pose",
+    "errors_m": [
+      0.5104205121904283,
+      0.4027207884322032
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.18105624179233845
+    ],
+    "contacts": [],
+    "iterations": 200
+  },
+  {
+    "x": 0.3,
+    "z": 0.7,
+    "success": false,
+    "reason": "IK did not converge within iteration budget",
+    "mode": "pose",
+    "errors_m": [
+      0.6018912633601968,
+      0.4903707302657798
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.1785218261747744
+    ],
+    "contacts": [],
+    "iterations": 200
+  },
+  {
+    "x": -0.4,
+    "z": 0.7999999999999999,
+    "success": true,
+    "reason": "IK succeeded; sampled joint path collision check",
+    "errors_m": [
+      0.2060241134110908,
+      0.007774795633712192
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.04159230727945517
+    ],
+    "contacts": [],
+    "iterations": 7,
+    "mode": "pose",
+    "joint_positions": {
+      "left_shoulder_pitch_joint": 0.0,
+      "left_shoulder_roll_joint": 0.0,
+      "left_shoulder_yaw_joint": 0.0,
+      "left_elbow_joint": 0.0,
+      "left_wrist_roll_joint": 0.0,
+      "left_wrist_pitch_joint": 0.0,
+      "left_wrist_yaw_joint": 0.0,
+      "right_shoulder_pitch_joint": 0.36497912059918347,
+      "right_shoulder_roll_joint": -0.20583778333909233,
+      "right_shoulder_yaw_joint": -0.25762240109576423,
+      "right_elbow_joint": 0.5071516471281902,
+      "right_wrist_roll_joint": 0.38924370063668984,
+      "right_wrist_pitch_joint": -0.7251348533315795,
+      "right_wrist_yaw_joint": 0.5371032705913742
+    },
+    "hand_separation_m": 0.5025345920016767,
+    "near_joint_limits": []
+  },
+  {
+    "x": -0.30000000000000004,
+    "z": 0.7999999999999999,
+    "success": true,
+    "reason": "IK succeeded; sampled joint path collision check",
+    "errors_m": [
+      0.1555311189165069,
+      0.007701578533926542
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.0346163386775002
+    ],
+    "contacts": [],
+    "iterations": 8,
+    "mode": "pose",
+    "joint_positions": {
+      "left_shoulder_pitch_joint": 0.0,
+      "left_shoulder_roll_joint": 0.0,
+      "left_shoulder_yaw_joint": 0.0,
+      "left_elbow_joint": 0.0,
+      "left_wrist_roll_joint": 0.0,
+      "left_wrist_pitch_joint": 0.0,
+      "left_wrist_yaw_joint": 0.0,
+      "right_shoulder_pitch_joint": -0.08500644104819417,
+      "right_shoulder_roll_joint": -0.24850160074973207,
+      "right_shoulder_yaw_joint": -0.2932955019770169,
+      "right_elbow_joint": 0.8989673357714298,
+      "right_wrist_roll_joint": 0.28563431283912516,
+      "right_wrist_pitch_joint": -0.690579056415568,
+      "right_wrist_yaw_joint": 0.4841056633149328
+    },
+    "hand_separation_m": 0.4848270537381914,
+    "near_joint_limits": []
+  },
+  {
+    "x": -0.20000000000000004,
+    "z": 0.7999999999999999,
+    "success": false,
+    "reason": "IK did not converge within iteration budget",
+    "mode": "pose",
+    "errors_m": [
+      0.16104012728514347,
+      0.03840818391575961
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.1126202332205432
+    ],
+    "contacts": [],
+    "iterations": 200
+  },
+  {
+    "x": -0.10000000000000003,
+    "z": 0.7999999999999999,
+    "success": false,
+    "reason": "IK did not converge within iteration budget",
+    "mode": "pose",
+    "errors_m": [
+      0.21835273353134332,
+      0.10251235850350561
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.16728036944250316
+    ],
+    "contacts": [],
+    "iterations": 200
+  },
+  {
+    "x": -5.551115123125783e-17,
+    "z": 0.7999999999999999,
+    "success": false,
+    "reason": "IK did not converge within iteration budget",
+    "mode": "pose",
+    "errors_m": [
+      0.29903496431889764,
+      0.18012724599483654
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.18136412500463484
+    ],
+    "contacts": [],
+    "iterations": 200
+  },
+  {
+    "x": 0.09999999999999992,
+    "z": 0.7999999999999999,
+    "success": false,
+    "reason": "IK did not converge within iteration budget",
+    "mode": "pose",
+    "errors_m": [
+      0.3888005961026796,
+      0.265375655210288
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.1864171244436925
+    ],
+    "contacts": [],
+    "iterations": 200
+  },
+  {
+    "x": 0.19999999999999996,
+    "z": 0.7999999999999999,
+    "success": false,
+    "reason": "IK did not converge within iteration budget",
+    "mode": "pose",
+    "errors_m": [
+      0.48260739444645234,
+      0.35514900817017175
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.1887077118024599
+    ],
+    "contacts": [],
+    "iterations": 200
+  },
+  {
+    "x": 0.3,
+    "z": 0.7999999999999999,
+    "success": false,
+    "reason": "IK did not converge within iteration budget",
+    "mode": "pose",
+    "errors_m": [
+      0.5784927750793335,
+      0.4477292778447445
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.1899392511255409
+    ],
+    "contacts": [],
+    "iterations": 200
+  },
+  {
+    "x": -0.4,
+    "z": 0.8999999999999999,
+    "success": true,
+    "reason": "IK succeeded; sampled joint path collision check",
+    "errors_m": [
+      0.18661921984747565,
+      0.0019199139373514303
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.014303872716530166
+    ],
+    "contacts": [],
+    "iterations": 6,
+    "mode": "pose",
+    "joint_positions": {
+      "left_shoulder_pitch_joint": 0.0,
+      "left_shoulder_roll_joint": 0.0,
+      "left_shoulder_yaw_joint": 0.0,
+      "left_elbow_joint": 0.0,
+      "left_wrist_roll_joint": 0.0,
+      "left_wrist_pitch_joint": 0.0,
+      "left_wrist_yaw_joint": 0.0,
+      "right_shoulder_pitch_joint": 0.6197685888944751,
+      "right_shoulder_roll_joint": -0.24620857369022545,
+      "right_shoulder_yaw_joint": -0.35227748032391404,
+      "right_elbow_joint": -0.31061446520561453,
+      "right_wrist_roll_joint": 0.44109545721276966,
+      "right_wrist_pitch_joint": -0.17297773304962816,
+      "right_wrist_yaw_joint": 0.4077681551656175
+    },
+    "hand_separation_m": 0.49770271638434044,
+    "near_joint_limits": []
+  },
+  {
+    "x": -0.30000000000000004,
+    "z": 0.8999999999999999,
+    "success": true,
+    "reason": "IK succeeded; sampled joint path collision check",
+    "errors_m": [
+      0.12872733532966127,
+      0.0037196729682768665
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.01801369587003023
+    ],
+    "contacts": [],
+    "iterations": 3,
+    "mode": "pose",
+    "joint_positions": {
+      "left_shoulder_pitch_joint": 0.0,
+      "left_shoulder_roll_joint": 0.0,
+      "left_shoulder_yaw_joint": 0.0,
+      "left_elbow_joint": 0.0,
+      "left_wrist_roll_joint": 0.0,
+      "left_wrist_pitch_joint": 0.0,
+      "left_wrist_yaw_joint": 0.0,
+      "right_shoulder_pitch_joint": 0.15062397647225712,
+      "right_shoulder_roll_joint": -0.28749379825970206,
+      "right_shoulder_yaw_joint": -0.3167019719628177,
+      "right_elbow_joint": -0.06573868294732782,
+      "right_wrist_roll_joint": 0.31327380851305375,
+      "right_wrist_pitch_joint": 0.00735555205136219,
+      "right_wrist_yaw_joint": 0.3089599082541019
+    },
+    "hand_separation_m": 0.478069710061414,
+    "near_joint_limits": []
+  },
+  {
+    "x": -0.20000000000000004,
+    "z": 0.8999999999999999,
+    "success": true,
+    "reason": "IK succeeded; sampled joint path collision check",
+    "errors_m": [
+      0.13533189020208675,
+      0.0059851394568143585
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.020015393939683164
+    ],
+    "contacts": [],
+    "iterations": 5,
+    "mode": "pose",
+    "joint_positions": {
+      "left_shoulder_pitch_joint": 0.0,
+      "left_shoulder_roll_joint": 0.0,
+      "left_shoulder_yaw_joint": 0.0,
+      "left_elbow_joint": 0.0,
+      "left_wrist_roll_joint": 0.0,
+      "left_wrist_pitch_joint": 0.0,
+      "left_wrist_yaw_joint": 0.0,
+      "right_shoulder_pitch_joint": -0.3563561676475966,
+      "right_shoulder_roll_joint": -0.3338114215211865,
+      "right_shoulder_yaw_joint": -0.29299430735934096,
+      "right_elbow_joint": 0.5412318708222725,
+      "right_wrist_roll_joint": 0.21862838906692209,
+      "right_wrist_pitch_joint": -0.08096534098272518,
+      "right_wrist_yaw_joint": 0.31815749540456506
+    },
+    "hand_separation_m": 0.4797853846154638,
+    "near_joint_limits": []
+  },
+  {
+    "x": -0.10000000000000003,
+    "z": 0.8999999999999999,
+    "success": false,
+    "reason": "IK did not converge within iteration budget",
+    "mode": "pose",
+    "errors_m": [
+      0.20014673155029103,
+      0.048008735980549874
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.08738364010429266
+    ],
+    "contacts": [],
+    "iterations": 200
+  },
+  {
+    "x": -5.551115123125783e-17,
+    "z": 0.8999999999999999,
+    "success": false,
+    "reason": "IK did not converge within iteration budget",
+    "mode": "pose",
+    "errors_m": [
+      0.28601172667367825,
+      0.13125454135746792
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.1536951972848174
+    ],
+    "contacts": [],
+    "iterations": 200
+  },
+  {
+    "x": 0.09999999999999992,
+    "z": 0.8999999999999999,
+    "success": false,
+    "reason": "IK did not converge within iteration budget",
+    "mode": "pose",
+    "errors_m": [
+      0.37887557514235914,
+      0.22089944427081315
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.19188595129403996
+    ],
+    "contacts": [],
+    "iterations": 200
+  },
+  {
+    "x": 0.19999999999999996,
+    "z": 0.8999999999999999,
+    "success": false,
+    "reason": "IK did not converge within iteration budget",
+    "mode": "pose",
+    "errors_m": [
+      0.47464796964070965,
+      0.31274391721276756
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.22775735899757343
+    ],
+    "contacts": [],
+    "iterations": 200
+  },
+  {
+    "x": 0.3,
+    "z": 0.8999999999999999,
+    "success": false,
+    "reason": "IK did not converge within iteration budget",
+    "mode": "pose",
+    "errors_m": [
+      0.5718694682605837,
+      0.4077524436815202
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.24552789239509995
+    ],
+    "contacts": [],
+    "iterations": 200
+  },
+  {
+    "x": -0.4,
+    "z": 1.0,
+    "success": true,
+    "reason": "IK succeeded; sampled joint path collision check",
+    "errors_m": [
+      0.21727294154158938,
+      0.009034063657167515
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.04095053840051763
+    ],
+    "contacts": [],
+    "iterations": 9,
+    "mode": "pose",
+    "joint_positions": {
+      "left_shoulder_pitch_joint": 0.0,
+      "left_shoulder_roll_joint": 0.0,
+      "left_shoulder_yaw_joint": 0.0,
+      "left_elbow_joint": 0.0,
+      "left_wrist_roll_joint": 0.0,
+      "left_wrist_pitch_joint": 0.0,
+      "left_wrist_yaw_joint": 0.0,
+      "right_shoulder_pitch_joint": 0.5940457789166916,
+      "right_shoulder_roll_joint": -0.30575375279647093,
+      "right_shoulder_yaw_joint": -0.6587017578232327,
+      "right_elbow_joint": -0.8602010031748879,
+      "right_wrist_roll_joint": 0.6514139420321865,
+      "right_wrist_pitch_joint": 0.42216112443869,
+      "right_wrist_yaw_joint": 0.30893083200350147
+    },
+    "hand_separation_m": 0.5031494002191046,
+    "near_joint_limits": []
+  },
+  {
+    "x": -0.30000000000000004,
+    "z": 1.0,
+    "success": true,
+    "reason": "IK succeeded; sampled joint path collision check",
+    "errors_m": [
+      0.17015147595812832,
+      0.00435307099400398
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.03714844709545434
+    ],
+    "contacts": [],
+    "iterations": 6,
+    "mode": "pose",
+    "joint_positions": {
+      "left_shoulder_pitch_joint": 0.0,
+      "left_shoulder_roll_joint": 0.0,
+      "left_shoulder_yaw_joint": 0.0,
+      "left_elbow_joint": 0.0,
+      "left_wrist_roll_joint": 0.0,
+      "left_wrist_pitch_joint": 0.0,
+      "left_wrist_yaw_joint": 0.0,
+      "right_shoulder_pitch_joint": 0.05023359569709602,
+      "right_shoulder_roll_joint": -0.38791276098303884,
+      "right_shoulder_yaw_joint": -0.49676680211706725,
+      "right_elbow_joint": -0.5557229266595861,
+      "right_wrist_roll_joint": 0.4449607348123414,
+      "right_wrist_pitch_joint": 0.615191718253205,
+      "right_wrist_yaw_joint": 0.2444432971974978
+    },
+    "hand_separation_m": 0.48953639006273647,
+    "near_joint_limits": []
+  },
+  {
+    "x": -0.20000000000000004,
+    "z": 1.0,
+    "success": true,
+    "reason": "IK succeeded; sampled joint path collision check",
+    "errors_m": [
+      0.17520136533521682,
+      0.009985401994663162
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.03765744684466709
+    ],
+    "contacts": [],
+    "iterations": 4,
+    "mode": "pose",
+    "joint_positions": {
+      "left_shoulder_pitch_joint": 0.0,
+      "left_shoulder_roll_joint": 0.0,
+      "left_shoulder_yaw_joint": 0.0,
+      "left_elbow_joint": 0.0,
+      "left_wrist_roll_joint": 0.0,
+      "left_wrist_pitch_joint": 0.0,
+      "left_wrist_yaw_joint": 0.0,
+      "right_shoulder_pitch_joint": -0.38574435174764393,
+      "right_shoulder_roll_joint": -0.39517534144788447,
+      "right_shoulder_yaw_joint": -0.35359433618067876,
+      "right_elbow_joint": -0.02069604980450876,
+      "right_wrist_roll_joint": 0.2753935802169225,
+      "right_wrist_pitch_joint": 0.4749936183341774,
+      "right_wrist_yaw_joint": 0.2312614800363599
+    },
+    "hand_separation_m": 0.4873827334488785,
+    "near_joint_limits": []
+  },
+  {
+    "x": -0.10000000000000003,
+    "z": 1.0,
+    "success": false,
+    "reason": "IK did not converge within iteration budget",
+    "mode": "pose",
+    "errors_m": [
+      0.22899675119948476,
+      0.012718217655710153
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.015417379252543563
+    ],
+    "contacts": [],
+    "iterations": 200
+  },
+  {
+    "x": -5.551115123125783e-17,
+    "z": 1.0,
+    "success": false,
+    "reason": "IK did not converge within iteration budget",
+    "mode": "pose",
+    "errors_m": [
+      0.30689331322873964,
+      0.10321634938103576
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.08163517530482414
+    ],
+    "contacts": [],
+    "iterations": 200
+  },
+  {
+    "x": 0.09999999999999992,
+    "z": 1.0,
+    "success": false,
+    "reason": "IK did not converge within iteration budget",
+    "mode": "pose",
+    "errors_m": [
+      0.3948765621673536,
+      0.19705587043660713
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.1337343766032882
+    ],
+    "contacts": [],
+    "iterations": 200
+  },
+  {
+    "x": 0.19999999999999996,
+    "z": 1.0,
+    "success": false,
+    "reason": "IK did not converge within iteration budget",
+    "mode": "pose",
+    "errors_m": [
+      0.4875156335890189,
+      0.2926653914813358
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.1766882925761506
+    ],
+    "contacts": [],
+    "iterations": 200
+  },
+  {
+    "x": 0.3,
+    "z": 1.0,
+    "success": false,
+    "reason": "IK did not converge within iteration budget",
+    "mode": "pose",
+    "errors_m": [
+      0.5825937578092449,
+      0.3907313161703546
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.2012495571556413
+    ],
+    "contacts": [],
+    "iterations": 200
+  },
+  {
+    "x": -0.4,
+    "z": 1.1,
+    "success": true,
+    "reason": "IK succeeded; sampled joint path collision check",
+    "errors_m": [
+      0.2821140355171813,
+      0.008856143754499411
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.06604224850455202
+    ],
+    "contacts": [],
+    "iterations": 18,
+    "mode": "pose",
+    "joint_positions": {
+      "left_shoulder_pitch_joint": 0.0,
+      "left_shoulder_roll_joint": 0.0,
+      "left_shoulder_yaw_joint": 0.0,
+      "left_elbow_joint": 0.0,
+      "left_wrist_roll_joint": 0.0,
+      "left_wrist_pitch_joint": 0.0,
+      "left_wrist_yaw_joint": 0.0,
+      "right_shoulder_pitch_joint": 0.10300728853218431,
+      "right_shoulder_roll_joint": -0.6757222198798032,
+      "right_shoulder_yaw_joint": -1.3830934998734297,
+      "right_elbow_joint": -0.9435987708499799,
+      "right_wrist_roll_joint": 1.4328429935733982,
+      "right_wrist_pitch_joint": 1.3282880387003568,
+      "right_wrist_yaw_joint": 0.023647583380035392
+    },
+    "hand_separation_m": 0.5432657760324631,
+    "near_joint_limits": []
+  },
+  {
+    "x": -0.30000000000000004,
+    "z": 1.1,
+    "success": true,
+    "reason": "IK succeeded; sampled joint path collision check",
+    "errors_m": [
+      0.24765363449863606,
+      0.0047448878178966685
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.04022753968805442
+    ],
+    "contacts": [],
+    "iterations": 12,
+    "mode": "pose",
+    "joint_positions": {
+      "left_shoulder_pitch_joint": 0.0,
+      "left_shoulder_roll_joint": 0.0,
+      "left_shoulder_yaw_joint": 0.0,
+      "left_elbow_joint": 0.0,
+      "left_wrist_roll_joint": 0.0,
+      "left_wrist_pitch_joint": 0.0,
+      "left_wrist_yaw_joint": 0.0,
+      "right_shoulder_pitch_joint": -0.41146729618806843,
+      "right_shoulder_roll_joint": -0.5826666040248125,
+      "right_shoulder_yaw_joint": -0.7569514919519178,
+      "right_elbow_joint": -0.7330802673001757,
+      "right_wrist_roll_joint": 0.616502626642358,
+      "right_wrist_pitch_joint": 1.3557551225603772,
+      "right_wrist_yaw_joint": 0.19525187271561983
+    },
+    "hand_separation_m": 0.5232350405328454,
+    "near_joint_limits": []
+  },
+  {
+    "x": -0.20000000000000004,
+    "z": 1.1,
+    "success": true,
+    "reason": "IK succeeded; sampled joint path collision check",
+    "errors_m": [
+      0.251149987706507,
+      0.001954007645815579
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.00924411642044974
+    ],
+    "contacts": [],
+    "iterations": 9,
+    "mode": "pose",
+    "joint_positions": {
+      "left_shoulder_pitch_joint": 0.0,
+      "left_shoulder_roll_joint": 0.0,
+      "left_shoulder_yaw_joint": 0.0,
+      "left_elbow_joint": 0.0,
+      "left_wrist_roll_joint": 0.0,
+      "left_wrist_pitch_joint": 0.0,
+      "left_wrist_yaw_joint": 0.0,
+      "right_shoulder_pitch_joint": -0.7157931217074223,
+      "right_shoulder_roll_joint": -0.5725520253692484,
+      "right_shoulder_yaw_joint": -0.4183536801663088,
+      "right_elbow_joint": -0.12536275254031432,
+      "right_wrist_roll_joint": 0.332840593151394,
+      "right_wrist_pitch_joint": 0.9877796949260583,
+      "right_wrist_yaw_joint": 0.22418954471384975
+    },
+    "hand_separation_m": 0.5257374141118951,
+    "near_joint_limits": []
+  },
+  {
+    "x": -0.10000000000000003,
+    "z": 1.1,
+    "success": true,
+    "reason": "IK succeeded; sampled joint path collision check",
+    "errors_m": [
+      0.2912392658443796,
+      0.008285303514835415
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.006580676193885945
+    ],
+    "contacts": [],
+    "iterations": 13,
+    "mode": "pose",
+    "joint_positions": {
+      "left_shoulder_pitch_joint": 0.0,
+      "left_shoulder_roll_joint": 0.0,
+      "left_shoulder_yaw_joint": 0.0,
+      "left_elbow_joint": 0.0,
+      "left_wrist_roll_joint": 0.0,
+      "left_wrist_pitch_joint": 0.0,
+      "left_wrist_yaw_joint": 0.0,
+      "right_shoulder_pitch_joint": -1.2147995523016617,
+      "right_shoulder_roll_joint": -0.5627564522501229,
+      "right_shoulder_yaw_joint": -0.25772620360524434,
+      "right_elbow_joint": 0.975634544490839,
+      "right_wrist_roll_joint": 0.12543721783745548,
+      "right_wrist_pitch_joint": 0.34904662838683637,
+      "right_wrist_yaw_joint": 0.313442608175099
+    },
+    "hand_separation_m": 0.5421229992935898,
+    "near_joint_limits": []
+  },
+  {
+    "x": -5.551115123125783e-17,
+    "z": 1.1,
+    "success": false,
+    "reason": "IK did not converge within iteration budget",
+    "mode": "pose",
+    "errors_m": [
+      0.3557587716615963,
+      0.09418398028847043
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.05371383533413861
+    ],
+    "contacts": [],
+    "iterations": 200
+  },
+  {
+    "x": 0.09999999999999992,
+    "z": 1.1,
+    "success": false,
+    "reason": "IK did not converge within iteration budget",
+    "mode": "pose",
+    "errors_m": [
+      0.43394503944481544,
+      0.19224171030813025
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.09094335516314134
+    ],
+    "contacts": [],
+    "iterations": 200
+  },
+  {
+    "x": 0.19999999999999996,
+    "z": 1.1,
+    "success": false,
+    "reason": "IK did not converge within iteration budget",
+    "mode": "pose",
+    "errors_m": [
+      0.5196655567798938,
+      0.28826902221536665
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.1382614320093659
+    ],
+    "contacts": [],
+    "iterations": 200
+  },
+  {
+    "x": 0.3,
+    "z": 1.1,
+    "success": false,
+    "reason": "IK did not converge within iteration budget",
+    "mode": "pose",
+    "errors_m": [
+      0.6097510020885178,
+      0.3858032312695757
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.17144717379158525
+    ],
+    "contacts": [],
+    "iterations": 200
+  },
+  {
+    "x": -0.4,
+    "z": 1.2,
+    "success": false,
+    "reason": "IK did not converge within iteration budget",
+    "mode": "pose",
+    "errors_m": [
+      0.3632755523641025,
+      0.012828667069999989
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.17127993964198532
+    ],
+    "contacts": [],
+    "iterations": 200
+  },
+  {
+    "x": -0.30000000000000004,
+    "z": 1.2,
+    "success": false,
+    "reason": "collision at solution",
+    "errors_m": [
+      0.3372137609737159,
+      0.0063480943718333144
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.0970491293614378
+    ],
+    "contacts": [
+      {
+        "kind": "self",
+        "bodies": [
+          "right_wrist_roll_link",
+          "right_wrist_yaw_link"
+        ],
+        "geoms": [
+          "",
+          ""
+        ],
+        "distance_m": -0.001738880128480198
+      }
+    ],
+    "path_fraction": 1.0,
+    "iterations": 54,
+    "mode": "pose"
+  },
+  {
+    "x": -0.20000000000000004,
+    "z": 1.2,
+    "success": true,
+    "reason": "IK succeeded; sampled joint path collision check",
+    "errors_m": [
+      0.3397898089034352,
+      0.007191085628960465
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.0183076507566308
+    ],
+    "contacts": [],
+    "iterations": 13,
+    "mode": "pose",
+    "joint_positions": {
+      "left_shoulder_pitch_joint": 0.0,
+      "left_shoulder_roll_joint": 0.0,
+      "left_shoulder_yaw_joint": 0.0,
+      "left_elbow_joint": 0.0,
+      "left_wrist_roll_joint": 0.0,
+      "left_wrist_pitch_joint": 0.0,
+      "left_wrist_yaw_joint": 0.0,
+      "right_shoulder_pitch_joint": -1.144036809826263,
+      "right_shoulder_roll_joint": -0.7328216250148406,
+      "right_shoulder_yaw_joint": -0.3644707834195628,
+      "right_elbow_joint": 0.0318378712204324,
+      "right_wrist_roll_joint": 0.3218936360088098,
+      "right_wrist_pitch_joint": 1.2710612341408674,
+      "right_wrist_yaw_joint": 0.2334461776878317
+    },
+    "hand_separation_m": 0.5699586653958496,
+    "near_joint_limits": []
+  },
+  {
+    "x": -0.10000000000000003,
+    "z": 1.2,
+    "success": false,
+    "reason": "IK did not converge within iteration budget",
+    "mode": "pose",
+    "errors_m": [
+      0.3704066790424109,
+      0.01609345104562557
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.020952183984171372
+    ],
+    "contacts": [],
+    "iterations": 200
+  },
+  {
+    "x": -5.551115123125783e-17,
+    "z": 1.2,
+    "success": false,
+    "reason": "IK did not converge within iteration budget",
+    "mode": "pose",
+    "errors_m": [
+      0.4230190321059115,
+      0.10833729703286703
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.050016883898314164
+    ],
+    "contacts": [],
+    "iterations": 200
+  },
+  {
+    "x": 0.09999999999999992,
+    "z": 1.2,
+    "success": false,
+    "reason": "IK did not converge within iteration budget",
+    "mode": "pose",
+    "errors_m": [
+      0.49060074925382735,
+      0.20507120293742728
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.06779584194041108
+    ],
+    "contacts": [],
+    "iterations": 200
+  },
+  {
+    "x": 0.19999999999999996,
+    "z": 1.2,
+    "success": false,
+    "reason": "IK did not converge within iteration budget",
+    "mode": "pose",
+    "errors_m": [
+      0.5678319195087675,
+      0.2969417110817067
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.12473964910130646
+    ],
+    "contacts": [],
+    "iterations": 200
+  },
+  {
+    "x": 0.3,
+    "z": 1.2,
+    "success": false,
+    "reason": "IK did not converge within iteration budget",
+    "mode": "pose",
+    "errors_m": [
+      0.6512887857606686,
+      0.3927715256502315
+    ],
+    "orientation_errors_rad": [
+      0.0,
+      0.16690900791518307
+    ],
+    "contacts": [],
+    "iterations": 200
+  }
+]
