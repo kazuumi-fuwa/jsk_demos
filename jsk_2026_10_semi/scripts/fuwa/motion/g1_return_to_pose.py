@@ -5,6 +5,7 @@ import json
 import math
 import signal
 import sys
+import time
 
 import rclpy
 from rclpy.signals import SignalHandlerOptions
@@ -35,13 +36,27 @@ def parse_args(argv=None):
     for key in ('velocity_scale', 'acceleration_scale'):
         if not 0 < getattr(args, key) <= 0.1:
             p.error(key + ' must be in (0, 0.1]')
-    if args.execute == 'hardware' and (not args.required_objects or not args.controllers):
-        p.error('Hardware execution requires --required-objects and --controllers')
     args.target_topic = '/cloth/grasp_target'  # inherited subscription is unused
     return args
 
 
 class PoseReturn(CornerReach):
+    def already_at_target(self, group, positions):
+        deadline = time.monotonic() + self.args.timeout
+        reason = 'No joint state received'
+        while rclpy.ok() and time.monotonic() < deadline:
+            rclpy.spin_once(self, timeout_sec=0.05)
+            try:
+                current = {name: self.joints[name][0] for name in GROUPS[group]}
+                check_start_state(current, self.joints, self.now_ns())
+                return all(abs(current[name] - positions[name]) <= 0.001
+                           for name in GROUPS[group])
+            except KeyError as exc:
+                reason = f'Missing current joint: {exc.args[0]}'
+            except ValueError as exc:
+                reason = str(exc)
+        raise RuntimeError('Timed out waiting for fresh current pose: ' + reason)
+
     def plan_arm(self, group, positions):
         if not self.planner.wait_for_server(timeout_sec=5.0):
             raise RuntimeError('/move_action unavailable')
@@ -110,8 +125,13 @@ def main():
             raise ValueError('Hardware requires wall-clock time')
         for group in groups:
             print(f'Planning {group}; no waist, leg or hand joints. Mode: {args.execute or "PLAN ONLY"}', flush=True)
+            if node.already_at_target(group, pose['positions']):
+                print(f'Already at target pose: {group}', flush=True)
+                continue
             plan = node.plan_arm(group, pose['positions'])
             node.display_plan(plan)
+            if args.execute == 'hardware':
+                print('Confirm unregistered surrounding obstacles, the full path, and emergency stop before execution.', flush=True)
             if args.execute and node.confirm(f'EXECUTE {args.execute.upper()} {group.upper()} RETURN'):
                 node.revalidate_arm(plan, group)
                 node.execute_plan(plan)

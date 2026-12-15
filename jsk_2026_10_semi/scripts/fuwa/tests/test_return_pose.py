@@ -3,6 +3,7 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'motion'))
 from g1_return_to_pose import PoseReturn, parse_args
@@ -55,9 +56,35 @@ class ReturnPlanTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             PoseReturn.plan_arm(self.fake, 'right_arm', self.positions)
 
-    def test_hardware_requires_scene_and_controller(self):
-        with self.assertRaises(SystemExit):
-            parse_args(['--input', 'unused.json', '--execute', 'hardware'])
+    def test_hardware_defaults_and_override(self):
+        args = parse_args(['--input', 'unused.json', '--execute', 'hardware'])
+        self.assertIsNone(args.controllers)
+        self.assertIsNone(args.required_objects)
+        self.assertEqual((args.velocity_scale, args.acceleration_scale), (0.05, 0.05))
+        args = parse_args(['--input', 'unused.json', '--controllers', 'custom'])
+        self.assertEqual(args.controllers, ['custom'])
+
+    def test_zero_duration_rejected_when_planning(self):
+        self.result.planned_trajectory.joint_trajectory.points[0].time_from_start.sec = 0
+        with self.assertRaises(ValueError):
+            PoseReturn.plan_arm(self.fake, 'right_arm', self.positions)
+
+    @patch('g1_return_to_pose.rclpy.spin_once')
+    @patch('g1_return_to_pose.rclpy.ok', return_value=True)
+    def test_already_at_target_requires_fresh_state(self, _ok, _spin):
+        fake = SimpleNamespace(args=self.args, joints={n: (0.2, 10_000_000_000) for n in self.names},
+                               now_ns=lambda: 10_000_000_000)
+        self.assertTrue(PoseReturn.already_at_target(fake, 'right_arm', self.positions))
+        fake.joints[self.names[0]] = (0.202, 10_000_000_000)
+        self.assertFalse(PoseReturn.already_at_target(fake, 'right_arm', self.positions))
+
+    @patch('g1_return_to_pose.rclpy.spin_once')
+    @patch('g1_return_to_pose.rclpy.ok', side_effect=[True, False])
+    def test_stale_matching_pose_is_not_accepted(self, _ok, _spin):
+        fake = SimpleNamespace(args=self.args, joints={n: (0.2, 1) for n in self.names},
+                               now_ns=lambda: 10_000_000_000)
+        with self.assertRaisesRegex(RuntimeError, 'Stale joint state'):
+            PoseReturn.already_at_target(fake, 'right_arm', self.positions)
 
 
 if __name__ == '__main__':
