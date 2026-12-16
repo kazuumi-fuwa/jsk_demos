@@ -272,6 +272,90 @@ def parse_table_input(text, nominal, y, yaw, allow_default, window):
     return near, y, yaw
 
 
+def correction_distance(text, nominal):
+    """Measured-minus-nominal distance from an operator entry, or None if not a number."""
+    try:
+        value = float(text.split()[0])
+    except (ValueError, IndexError):
+        return None
+    if not math.isfinite(value) or abs(value - nominal) > .30:
+        return None
+    return round(value - nominal, 4)
+
+
+def reverse_actions(opt, history):
+    """Forward sequence mirrored: ('arm', history entry to return to, label) and
+    ('walk', step, nominal near distance before that step) in reverse order."""
+    actions, arm, n = [], len(history) - 1, 0
+    for step in reversed(opt['sequence']):
+        if 'advance_m' in step:
+            actions.append(('walk', step, round(planned_near(opt, step['name']) + step['advance_m'], 9)))
+        else:
+            n += 1
+            actions.append(('arm', history[arm - 1], f'RETURN_{n}'))
+            arm -= 1
+    return actions
+
+
+BACK_WALK_WINDOW_M = (-0.05, 0.05)
+
+
+def safe_pose_return(session, state, waist, history, execute):
+    """Mirror the forward sequence (arm stages retraced, walks reversed by script)
+    only until the straight joint path to the safe pose (config/safe_pose.yaml)
+    is collision-free, then go there directly."""
+    from g1_safe_pose import SafePose, load_safe_pose
+    node = session.node
+    cfg = load_safe_pose(session.cfg['sequence'].get('safe_pose_config', 'config/safe_pose.yaml'))
+    mode = execute or session.cfg.get('walk_scene') or 'simulation'
+    current = {'state': state}
+
+    def joints():
+        if not execute:
+            return joint_values(current['state'])  # plan only: the predicted pose
+        node.joints.clear()
+        session.spin(.3)
+        return {k: v[0] for k, v in node.joints.items()}
+    runner = SafePose(node, cfg, mode, joints)
+    if execute:
+        if not node.confirm('CLOTH REMOVED'):
+            raise RuntimeError('Cloth removal not confirmed; return cancelled')
+        session.cloth_removed = True
+    actions = reverse_actions(session.opt, history)
+    for i in range(len(actions) + 1):
+        pose = joints()
+        try:
+            checked = runner.check_path(pose, pose)
+        except ValueError as exc:
+            if 'collides' not in str(exc):
+                raise
+            if i == len(actions):
+                print(f'{exc}\nBack at the recorded start; safe pose not used.', flush=True)
+                return
+            kind, item, extra = actions[i]
+            if kind == 'arm':
+                print(f'{exc}\n{extra}: retrace to {item["label"]} first.', flush=True)
+                current['state'], waist = session.stage('RETURN', current['state'], waist,
+                                                        joints=item['positions'], goals=item['grasp_pelvis_m'],
+                                                        label=extra)
+            else:
+                print(f'{exc}\nWalk back {item["name"]} first (near edge to {extra:.3f} m).', flush=True)
+                current['state'], waist = session.walk(item, current['state'], waist,
+                                                       session.cfg['sequence'].get('nominal_walk', False),
+                                                       nominal=extra, window=BACK_WALK_WINDOW_M,
+                                                       label='BACK_' + item['name'])
+            continue
+        if checked is None:
+            raise RuntimeError('/check_state_validity unavailable; cannot check the safe pose path')
+        break
+    session.record(name='SAFE_POSE', after_actions=i, executed=bool(execute))
+    if not execute:
+        print(f'SAFE POSE (plan only) after {i} return step(s): straight joint path '
+              f'collision-free ({checked} samples)', flush=True)
+        return
+    runner.run(node.confirm, full_state=joints())
+
+
 class WalkSession:
     """One ROS session: plan, review, execute and check stationary arm stages."""
 
@@ -437,20 +521,44 @@ class WalkSession:
             self.valid(state)
         print(f'Walk sweep {start:.3f} -> {end:.3f} m: {count} samples valid', flush=True)
 
-    def walk(self, step, state, waist, nominal_input=False):
+    def script_walk(self, label, distance):
+        """Confirmed open-loop /cmd_vel walk (hardware requires a GEAR Sonic subscriber)."""
+        from g1_base_walk import BaseWalker
+        b = self.opt['base_walk']
+        if not hasattr(self, 'walker'):
+            self.walker = BaseWalker(self.node, b.get('topic', '/cmd_vel'))
+        if not self.node.confirm(f'WALK {label} {distance:.3f} m'):
+            raise RuntimeError(f'Walk {label} cancelled')
+        self.walker.walk(distance, b['speed_m_s'], b['max_speed_m_s'],
+                         require_subscriber=self.execute == 'hardware', settle_s=b['settle_s'])
+        self.record(name=label, commanded_walk_m=distance, speed_m_s=b['speed_m_s'])
+
+    def walk(self, step, state, waist, nominal_input=False, nominal=None, window=None, label=None):
+        """Walk until the table near edge is `nominal` ahead (default: the configured
+        stop after `step`). A nominal farther than now walks backward."""
         from g1_spread_cloth import PELVIS
         node, cfg, c = self.node, self.cfg, self.check
         t = cfg['measured_table']
         near = t['near_edge_distance_m']
-        nominal = planned_near(self.opt, step['name'])
-        window = stop_window(step)
+        nominal = planned_near(self.opt, step['name']) if nominal is None else nominal
+        window = stop_window(step) if window is None else window
+        label = label or step['name']
         y, yaw = t['table_center_y_m'], t.get('yaw_rad', 0.)
         before = node.fk(state)
         pelvis = joint_values(state)[PELVIS]
-        self.sweep(state, near, nominal + window[0])  # up to the closest allowed stop
+        forward = nominal < near
+        # Whole-body sweep up to the stop nearest to (forward) or farthest from (backward) the table.
+        self.sweep(state, near, nominal + (window[0] if forward else window[1]))
         hardware_walk = self.execute == 'hardware'
-        if self.execute:
-            print(f'=== WALK {step["name"]}: advance about {near - nominal:.3f} m with GEAR Sonic /cmd_vel '
+        script_walk = self.execute and self.cfg.get('sequence', {}).get('walk') == 'script'
+        if script_walk:
+            print(f'=== WALK {label} by script: {abs(near - nominal):.3f} m '
+                  f'{"forward" if forward else "backward"} on /cmd_vel '
+                  f'(open loop) until the near edge is {nominal:.3f} m ahead of the pelvis '
+                  f'(allowed {nominal+window[0]:.3f}..{nominal+window[1]:.3f} m). ===', flush=True)
+            self.script_walk(label, near - nominal)
+        elif self.execute:
+            print(f'=== WALK {label}: move about {near - nominal:+.3f} m with GEAR Sonic /cmd_vel '
                   f'(separate terminal) until the near edge is {nominal:.3f} m ahead of the pelvis '
                   f'(allowed {nominal+window[0]:.3f}..{nominal+window[1]:.3f} m). Keep the hands still. '
                   f'Stop and wait until the robot is steady. ===', flush=True)
@@ -458,7 +566,7 @@ class WalkSession:
             if nominal_input:
                 text = ''
             else:
-                text = ask(node, f'Measured pelvis X of the near-edge midpoint after {step["name"]} '
+                text = ask(node, f'Measured pelvis X of the near-edge midpoint after {label} '
                                  f'[near_m [y_m [yaw_rad]]], nominal {nominal:.3f}'
                                  + ('' if hardware_walk else ', Enter = nominal') + ':')
             try:
@@ -468,6 +576,10 @@ class WalkSession:
                 if nominal_input:
                     raise
                 print('Rejected:', exc, flush=True)
+                measured = correction_distance(text, nominal)
+                if script_walk and measured is not None:
+                    # Outside the window: walk the remaining difference, then measure again.
+                    self.script_walk(label + ' CORRECTION', measured)
         self.set_table(near_new, y_new, yaw_new)
         node.scene_before = node.scene_snapshot()
         if self.execute:
@@ -481,7 +593,7 @@ class WalkSession:
         else:
             moved = 0.
             self.valid(state)
-        self.record(name=step['name'], near_nominal_m=nominal, near_m=near_new,
+        self.record(name=label, near_nominal_m=nominal, near_m=near_new,
                     table_y_m=y_new, table_yaw_rad=yaw_new, grasp_hold_error_m=moved)
         return state, waist
 
@@ -511,7 +623,7 @@ def run_return(session, state, waist, history):
     node = session.node
     if len(history) < 2:
         raise ValueError('Nothing to return from')
-    if session.execute and not node.confirm('CLOTH REMOVED'):
+    if session.execute and not getattr(session, 'cloth_removed', False) and not node.confirm('CLOTH REMOVED'):
         raise RuntimeError('Cloth removal not confirmed; return cancelled')
     for i, item in enumerate(reversed(history[:-1]), 1):
         state, waist = session.stage('RETURN', state, waist, joints=item['positions'],
@@ -551,7 +663,10 @@ def run_sequence(cfg, node, state, waist, opt, execute):
         history.append(history_entry(node, step['name'], session.last_planned))
         (log_dir / 'history.json').write_text(json.dumps(history, indent=2))
     print('SPREAD complete. Cloth held at the final pose.', flush=True)
-    run_return(session, state, waist, history)
+    if seq.get('return', 'retrace') == 'safe':
+        safe_pose_return(session, state, waist, history, execute)
+    else:
+        run_return(session, state, waist, history)
     if not execute:
         # Plan-only runs leave the robot where it is; put the table back too.
         session.set_table(*initial_table)
@@ -591,6 +706,13 @@ def load_walk(config, walk, near, y, yaw, mode, execute, controllers=None, fixed
         rotate_xyzw([0.,0.,0.,1.], opt['offsets'][side])
     finite_number(opt['finish_s'], 'finish_s', True)
     execution_check(opt)
+    b = opt.get('base_walk')
+    if not isinstance(b, dict):
+        raise ValueError('Walk config requires base_walk (speed_m_s, max_speed_m_s, settle_s)')
+    from g1_base_walk import walk_plan
+    walk_plan(0.1, finite_number(b.get('speed_m_s'), 'base_walk.speed_m_s', True),
+              finite_number(b.get('max_speed_m_s'), 'base_walk.max_speed_m_s', True))
+    finite_number(b.get('settle_s'), 'base_walk.settle_s', True)
     cfg['required_objects'].extend([cfg['measured_table']['id'], 'spread_assumed_legs'])
     if fixed_pelvis:
         cfg['planning']['group'] = FIXED_GROUP
