@@ -12,14 +12,6 @@ walk_sample_m: 0.01
 display_walk_speed_m_s: 0.10
 finish_s: 2.0
 time_stretch: 6.0
-# Walking by script (g1_spread_sequence.py --walk-mode script): open-loop
-# /cmd_vel at speed_m_s for distance/speed seconds, as in the reference
-# base_control.py. Slow because the hands hold the cloth. PROVISIONAL.
-base_walk:
-  topic: /cmd_vel
-  speed_m_s: 0.10
-  max_speed_m_s: 0.20
-  settle_s: 2.0
 # Re-plan a stage whose path fails a check (OMPL is random). Never re-executes.
 planning_attempts: 3
 # Acceptance after each executed stage / walk. Simulation keeps the strict

@@ -17,7 +17,7 @@ import sys
 import time
 
 # Reference limits (BaseRobotConfig): walk_speed_max 1.2 m/s, rotate_speed_max 0.5 rad/s.
-# Holding cloth, the sequence uses much lower values from config/spread_walk.yaml (base_walk).
+# Holding cloth, pass a much lower speed (e.g. 0.10 m/s, cap 0.20) from the caller.
 WALK_SPEED_MAX = 1.2
 ROTATE_SPEED_MAX = 0.5
 MAX_DISTANCE_M = 1.0

@@ -1,17 +1,14 @@
 #!/usr/bin/env python3
 """Full tablecloth spread in one session, PLAN ONLY unless --execute.
 
-PREPARE -> LIFT -> walk -> LOWER -> walk -> SPREAD_1..3 -> SPREAD ->
-cloth removal check -> safe pose (config/safe_pose.yaml; falls back to
-retracing the stages if its straight joint path collides).
+PREPARE -> LIFT -> walk (operator, GEAR Sonic /cmd_vel) -> LOWER -> walk ->
+SPREAD_1..3 -> SPREAD -> cloth removal check -> retrace to the start pose.
 
 Every arm stage is planned with MoveIt, FK/whole-body checked, shown in RViz
 and, with --execute, sent via the standard ExecuteTrajectory action only after
-the operator types the confirmation phrase. Walking (--walk-mode script, the
-default) is an open-loop GEAR Sonic /cmd_vel command after a confirmation;
-with --walk-mode operator the operator walks the robot. Either way the
-operator then types the measured table distance, and the Planning Scene is
-updated and read back before the next stage is planned.
+the operator types the confirmation phrase. Walking is NOT commanded here:
+the operator walks the robot, then types the measured table distance, and the
+Planning Scene is updated and read back before the next stage is planned.
 """
 import argparse
 import json
@@ -39,12 +36,6 @@ def main():
     p.add_argument('--log-dir', type=Path, help='Default results/sequence_runs/<time>-<mode>')
     p.add_argument('--nominal-walk', action='store_true',
                    help='Simulation only: accept the nominal distance after each walk without asking')
-    p.add_argument('--walk-mode', choices=['script', 'operator'], default='script',
-                   help='script: send /cmd_vel from here (open loop, config base_walk); '
-                        'operator: walk with teleop in another terminal')
-    p.add_argument('--return-mode', choices=['safe', 'retrace'], default='safe',
-                   help='safe: direct safe pose after the spread; retrace: reverse the executed stages')
-    p.add_argument('--safe-pose', default='config/safe_pose.yaml')
     p.add_argument('--return-from', type=Path, metavar='LOG_DIR',
                    help='Only retrace the stage endpoints recorded in LOG_DIR/history.json back to its start pose')
     args = p.parse_args()
@@ -64,9 +55,6 @@ def main():
     if args.return_from and args.near_m is None:
         p.error('--return-from requires the current --near-m')
     near = args.near_m if args.near_m is not None else opt_near
-    if args.return_mode == 'safe' and not args.return_from:
-        from g1_safe_pose import load_safe_pose
-        load_safe_pose(args.safe_pose)  # fail before any motion if the safe pose is invalid
     execute = args.mode if args.execute else None
     cfg, opt, controllers = load_walk(args.config, args.walk, near, args.y_m, args.yaw_rad, args.mode,
                                       execute, fixed_pelvis=args.mode == 'simulation')
@@ -76,17 +64,13 @@ def main():
     (log_dir / 'run.json').write_text(json.dumps({
         'argv': sys.argv, 'mode': args.mode, 'execute': bool(execute), 'near_m': near,
         'group': cfg['planning']['group'], 'controllers': controllers,
-        'return_from': str(args.return_from) if args.return_from else None,
-        'walk_mode': args.walk_mode, 'return_mode': args.return_mode}, indent=2))
+        'return_from': str(args.return_from) if args.return_from else None}, indent=2))
     (log_dir / 'walk.yaml').write_text(Path(args.walk).read_text())
     (log_dir / 'measured.yaml').write_text(Path(args.config).read_text())
     cfg['sequence'] = {'log_dir': str(log_dir), 'nominal_walk': args.nominal_walk,
-                       'return_from': str(history) if history else None,
-                       'walk': args.walk_mode, 'return': args.return_mode,
-                       'safe_pose_config': args.safe_pose}
+                       'return_from': str(history) if history else None}
     print(f"{(execute or 'PLAN ONLY').upper()} / {'RETURN ONLY' if history else 'SEQUENCE'} / "
-          f"scene {args.mode} / near {near:.3f} m / walk {args.walk_mode} / return {args.return_mode} / "
-          f"log {log_dir}", flush=True)
+          f"scene {args.mode} / near {near:.3f} m / log {log_dir}", flush=True)
     run_ros(cfg, {}, walk_stage=(opt, 'SEQUENCE'), execute=execute, controllers=controllers)
 
 
