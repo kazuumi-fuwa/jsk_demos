@@ -2,7 +2,7 @@
 
 `motion/g1_spread_sequence.py` 1本で、次の一連の動作を区間ごとに確認しながら進める。
 
-PREPARE → LIFT → 歩行 APPROACH（オペレータ）→ LOWER → 歩行 DRAW（オペレータ）→ SPREAD_1〜SPREAD → 布の取り外し確認 → 開始姿勢へ復帰（RETURN_1〜7）
+PREPARE → LIFT → 歩行 APPROACH（オペレータ）→ LOWER → 歩行 DRAW（オペレータ）→ SPREAD_1〜SPREAD → 両手を開く（オペレータ、`HANDS OPEN`）→ RAISE（両手を真上に 0.12 m）→ 歩行 WALK_BACK（オペレータ、後退）→ SAFE POSE（`safety.py` の移植。両手を閉じて安全姿勢0へ）
 
 - 軌道と設定は、模擬環境で成功した `results/g1_walk_spread` のもの（`config/spread_walk.yaml`、`config/spread_measured.yaml`）をそのまま使う。
 - 腕の各区間は、計画 → FK・全身衝突・布幅の検査 → RVizに表示 → 確認文字列の入力 → MoveIt標準のExecuteTrajectory → 終端確認、の順に進む。どこかで失敗したら、後続の区間はすべて中止する。
@@ -60,7 +60,8 @@ python3 motion/g1_spread_sequence.py --mode hardware --execute --near-m <実測�
 | Scene更新 | `UPDATE HARDWARE SCENE` / `SWEEP HARDWARE SCENE` |
 | 各区間の実行 | `EXECUTE HARDWARE PREPARE 1/1` など（画面の表示どおり） |
 | 歩行の後 | 実測距離 `near_m [y_m [yaw_rad]]`（実機実行では省略できない） |
-| 復帰の前 | `CLOTH REMOVED` |
+| SPREAD の後（両手を開いた後） | `HANDS OPEN` |
+| 後退の後、安全姿勢へ | `SAFE POSE` |
 
 歩行の手順：
 1. スクリプトが `=== WALK APPROACH ... until the near edge is 0.390 m ahead ... (allowed 0.360..0.400 m) ===` と表示する。
@@ -80,7 +81,15 @@ python3 motion/g1_spread_sequence.py --mode hardware --execute --near-m <実測�
 
 ### 4.3 布ありで実行する
 
-コマンドは 4.2 と同じ。SPREAD のあと布を保持したまま止まるので、人が布を外してから `CLOTH REMOVED` を入力すると、逆順の RETURN_1〜7 で開始姿勢へ戻る。
+コマンドは 4.2 と同じ。SPREAD のあと布を保持したまま止まる。
+
+1. 別端末で両手を開く（例：`python3 motion/g1_hand_control.py --hand left --action open --execute`、`--hand right` も）。布が机の上で自由になったことを確認し、`HANDS OPEN` を入力する。
+2. RAISE：両手を腰の前傾を保ったまま真上に `return.raise_m`（0.12 m）上げる。他の区間と同じく計画・検査・確認文字列・実行・終端確認を行う。
+3. WALK_BACK：手を上げたまま `/cmd_vel` で後退し、机手前端までの実測距離を入力する。公称 0.80 m、許容 0.75〜0.85 m（`return.walk_back`）。手（pelvis 前方約 0.61 m）が机手前端より後ろに来る距離。
+4. SAFE POSE：`motion/g1_safe_pose.py`（wada さんの `safety.py` の移植、`config/safe_pose.yaml` は `alltarget[0]` の写し）で、両手を閉じてから腰・両腕17関節を直線の関節経路で安全姿勢0へ送る（実機は `gear_sonic_controller`）。送る前に、後退後の机位置の Planning Scene でその経路を `/check_state_validity` で検査し、`SAFE POSE` の入力で実行する。PLAN ONLY では検査だけ行う。単体でも `python3 motion/g1_safe_pose.py --mode hardware --execute` で実行できる。
+   - 別セッションの模擬では、机手前端が 0.39 m 以内だと安全姿勢への直線経路が机に当たり、0.55 m 以上なら当たらなかった。SPREAD 終端から直接送ると衝突する。
+
+`raise_m`、`back_to_m` はローカルのビューアで決めた仮の値。
 
 ### 4.4 途中で中止したときの復帰
 

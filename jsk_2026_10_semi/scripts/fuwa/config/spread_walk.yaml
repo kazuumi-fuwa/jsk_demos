@@ -42,3 +42,11 @@ sequence:
   - {name: SPREAD_2, target: [0.54, 0.86, 0.13]}
   - {name: SPREAD_3, target: [0.59, 0.86, 0.17]}
   - {name: SPREAD, target: [0.61, 0.86, 0.195]}
+# After SPREAD (replaces the retrace RETURN_1..7): the operator opens both hands
+# and confirms, RAISE lifts both grasp points straight up by raise_m (waist kept),
+# then the operator walks BACK until the table near edge is back_to_m ahead of the
+# pelvis (hands behind the edge, cloth untouched), then runs safety.py.
+# PROVISIONAL: raise_m and back_to_m are from the local viewer, not the robot.
+return:
+  raise_m: 0.12
+  walk_back: {name: WALK_BACK, back_to_m: 0.80, stop_window_m: [-0.05, 0.05]}

@@ -437,12 +437,13 @@ class WalkSession:
             self.valid(state)
         print(f'Walk sweep {start:.3f} -> {end:.3f} m: {count} samples valid', flush=True)
 
-    def walk(self, step, state, waist, nominal_input=False):
+    def walk(self, step, state, waist, nominal_input=False, nominal=None):
         from g1_spread_cloth import PELVIS
         node, cfg, c = self.node, self.cfg, self.check
         t = cfg['measured_table']
         near = t['near_edge_distance_m']
-        nominal = planned_near(self.opt, step['name'])
+        if nominal is None:
+            nominal = planned_near(self.opt, step['name'])
         window = stop_window(step)
         y, yaw = t['table_center_y_m'], t.get('yaw_rad', 0.)
         before = node.fk(state)
@@ -450,7 +451,8 @@ class WalkSession:
         self.sweep(state, near, nominal + window[0])  # up to the closest allowed stop
         hardware_walk = self.execute == 'hardware'
         if self.execute:
-            print(f'=== WALK {step["name"]}: advance about {near - nominal:.3f} m with GEAR Sonic /cmd_vel '
+            print(f'=== WALK {step["name"]}: {"advance" if near > nominal else "walk BACKWARD"} about '
+                  f'{abs(near - nominal):.3f} m with GEAR Sonic /cmd_vel '
                   f'(separate terminal) until the near edge is {nominal:.3f} m ahead of the pelvis '
                   f'(allowed {nominal+window[0]:.3f}..{nominal+window[1]:.3f} m). Keep the hands still. '
                   f'Stop and wait until the robot is steady. ===', flush=True)
@@ -519,6 +521,58 @@ def run_return(session, state, waist, history):
     return state, waist
 
 
+def run_retreat(session, state, waist):
+    """After SPREAD: confirm open hands, raise straight up, walk back clear of the table.
+    The hands and safety.py are operated outside this script."""
+    node, opt, cfg = session.node, session.opt, session.cfg
+    r = opt.get('return')
+    if not isinstance(r, dict):
+        raise ValueError('Walk config requires a return section')
+    raise_m = finite_number(r.get('raise_m'), 'return.raise_m', True)
+    if raise_m > .25:
+        raise ValueError('return.raise_m above 0.25 m')
+    step = r['walk_back']
+    back = finite_number(step.get('back_to_m'), 'return.walk_back.back_to_m', True)
+    window = stop_window(step)
+    if session.execute:
+        print('=== RELEASE: open both hands in a separate terminal, e.g. '
+              'python3 motion/g1_hand_control.py --hand left --action open --execute (and --hand right). '
+              'The cloth must lie free on the table. ===', flush=True)
+        if not node.confirm('HANDS OPEN'):
+            raise RuntimeError('Hand release not confirmed; stopped holding the cloth')
+    near = cfg['measured_table']['near_edge_distance_m']
+    target = stationary_target(opt, 'SPREAD', near)
+    target[1] += raise_m
+    joints, goals = session.solve(joint_values(state), target)
+    state, waist = session.stage('RAISE', state, waist, joints=joints, goals=goals)
+    hands_x = max(xyz[0] for xyz in node.fk(state).values())
+    if back + window[0] < hands_x + .05:
+        raise ValueError(f'return.walk_back.back_to_m {back:.3f} m (window {window}) leaves the hands '
+                         f'(pelvis X {hands_x:.3f} m) less than 5 cm behind the table near edge')
+    state, waist = session.walk(step, state, waist, cfg['sequence'].get('nominal_walk', False), nominal=back)
+    print('RETREAT complete. Hands are raised and clear of the table.', flush=True)
+    return state, waist
+
+
+def run_safe_pose(session, state, config='config/safe_pose.yaml'):
+    """safety.py port: close hands, then a straight joint move to safe pose 0.
+    Plan only: collision-check that path at the walked-back table position."""
+    from g1_safe_pose import SafePose, load_safe_pose
+    mode = session.execute or session.mode
+    safe = SafePose(session.node, load_safe_pose(config), mode, lambda: joint_values(session.fresh()[0]))
+    if not session.execute:
+        current = joint_values(state)
+        checked = safe.check_path(current, current)
+        if checked is None:
+            raise RuntimeError('Safe pose path check needs /check_state_validity')
+        print(f'SAFE POSE (plan only): straight joint path collision-free ({checked} samples) '
+              f'via {safe.controller}', flush=True)
+        session.record(name='SAFE_POSE', executed=False, checked_samples=checked)
+        return
+    safe.run(session.node.confirm, full_state=joint_values(session.fresh()[0]))
+    session.record(name='SAFE_POSE', executed=True)
+
+
 def run_sequence(cfg, node, state, waist, opt, execute):
     import time
     seq = cfg['sequence']
@@ -551,7 +605,8 @@ def run_sequence(cfg, node, state, waist, opt, execute):
         history.append(history_entry(node, step['name'], session.last_planned))
         (log_dir / 'history.json').write_text(json.dumps(history, indent=2))
     print('SPREAD complete. Cloth held at the final pose.', flush=True)
-    run_return(session, state, waist, history)
+    state, waist = run_retreat(session, state, waist)
+    run_safe_pose(session, state)
     if not execute:
         # Plan-only runs leave the robot where it is; put the table back too.
         session.set_table(*initial_table)

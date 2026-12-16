@@ -2,7 +2,8 @@
 """Full tablecloth spread in one session, PLAN ONLY unless --execute.
 
 PREPARE -> LIFT -> walk (operator, GEAR Sonic /cmd_vel) -> LOWER -> walk ->
-SPREAD_1..3 -> SPREAD -> cloth removal check -> retrace to the start pose.
+SPREAD_1..3 -> SPREAD -> hands opened (operator) -> RAISE -> walk back (operator)
+-> SAFE POSE (safety.py port: hands close, straight joint move). --return-from still retraces an aborted run.
 
 Every arm stage is planned with MoveIt, FK/whole-body checked, shown in RViz
 and, with --execute, sent via the standard ExecuteTrajectory action only after
