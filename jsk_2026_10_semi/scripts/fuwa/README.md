@@ -129,6 +129,7 @@ launch の引数は `ros2 launch ./launch/perception.launch.py --show-args` で�
 | `prompt` | `a tablecloth. a piece of fabric. a cloth.`。DINO の検出文 |
 | `chunk_size`, `queue_size` | `4`, `12`。追跡の処理枚数と待ち行列。2 ≤ chunk ≤ queue |
 | `marker` | `true`。`false` でマーカーを省略 |
+| `corners_3d` | `true`。四隅を pelvis 座標で `/cloth/corners_3d` に配信（両手把持用）。`false` で省略 |
 | `use_sim_time` | `false`。記録時刻を使う場合は `true` とし `/clock` を供給 |
 
 例えば元の PC の環境では `model_python:="$HOME/semi_ws/.venv-grounding/bin/python3"` を追加する。プロンプトは `prompt:='a blue cloth.'` のように引用する。仮想環境の有効化は不要だが、[個別起動手順](TABLETOP_REACH.md#3-布の検出と３次元位置を確認するロボットは動かさない)にある import と CUDA の確認は必要。launch は各ログを画面に出し、必須ノードが終了すると全体を停止する。Ctrl+C で終了する。代替の `grounded_sam2_ros.py` 等は同じマスクを配信するので同時起動しない。
@@ -138,6 +139,12 @@ launch の引数は `ros2 launch ./launch/perception.launch.py --show-args` で�
 ```bash
 source tools/setup_environment.bash hardware ~/ros/colcon_ws/install/setup.bash
 python3 motion/g1_reach_cloth_corner.py
+```
+
+机上の布を両手でつかむ場合の把持点（ロボットに近い２隅）は、次のコマンドで確認・保存できる。`/cloth/corners_3d` を 10 フレーム集めて、左右（pelvis の Y で判定）・間隔（`measured.cloth_width_m` ±0.08 m）・高さ差・ぶれ（1 cm 以内）を検査し、`results/pick_targets/<時刻>.json` に保存する。比較用に、固定値の PREPARE 目標も併記する。ロボットへの指令は出さない。把持・持ち上げの動作は `g1_spread_sequence.py` に未統合。
+
+```bash
+python3 motion/cloth_pick_targets.py
 ```
 
 認識 launch はロボットに動作指令を送らない。計画コマンドの既定も PLAN ONLY。個別起動、実機側の接続・RViz、座標と障害物の確認は [TABLETOP_REACH.md](TABLETOP_REACH.md) を参照。

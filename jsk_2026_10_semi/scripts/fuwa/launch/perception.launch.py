@@ -22,7 +22,7 @@ DEFAULTS = {
     'corner': 'top_right',
     'prompt': 'a tablecloth. a piece of fabric. a cloth.',
     'chunk_size': '4', 'queue_size': '12',
-    'marker': 'true', 'use_sim_time': 'false',
+    'marker': 'true', 'corners_3d': 'true', 'use_sim_time': 'false',
 }
 
 
@@ -45,7 +45,7 @@ def start(context):
         raise RuntimeError('Require 2 <= chunk_size <= queue_size')
     if cfg['corner'] not in ('top_left', 'bottom_left', 'bottom_right', 'top_right'):
         raise RuntimeError('Invalid corner: ' + cfg['corner'])
-    for key in ('marker', 'use_sim_time'):
+    for key in ('marker', 'corners_3d', 'use_sim_time'):
         if cfg[key].lower() not in ('true', 'false'):
             raise RuntimeError(f'{key} must be true or false')
         cfg[key] = cfg[key].lower()
@@ -62,6 +62,10 @@ def start(context):
         ('corners', cfg['ros_python'], 'cloth_corner_node.py', ros),
         ('target', cfg['ros_python'], 'cloth_target_node.py', ros + target_params),
     ]
+    if cfg['corners_3d'] == 'true':
+        # All four corners in pelvis for motion/cloth_pick_targets.py (two-hand pick).
+        corner_params = target_params[:-2]  # same camera inputs, without the single 'corner'
+        commands.append(('corners_3d', cfg['ros_python'], 'cloth_corners_3d_node.py', ros + corner_params))
     if cfg['marker'] == 'true':
         commands.append(('marker', cfg['ros_python'], 'cloth_target_marker.py', ros))
     actions = []
@@ -69,7 +73,7 @@ def start(context):
         process = ExecuteProcess(cmd=[python, '-u', str(ROOT / 'perception' / script)] + args,
                                  name=name, output='screen')
         actions.append(process)
-        if name != 'marker':
+        if name not in ('marker', 'corners_3d'):
             actions.append(RegisterEventHandler(OnProcessExit(
                 target_action=process,
                 on_exit=[EmitEvent(event=Shutdown(reason=f'Required process {name} exited'))])))
