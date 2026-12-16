@@ -19,6 +19,12 @@ import numpy as np
 import rclpy
 import torch
 from cv_bridge import CvBridge
+
+if __package__:
+    from .camera_images import decode_bgr, image_type
+else:
+    from camera_images import decode_bgr, image_type
+
 from PIL import Image as PILImage
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
@@ -49,14 +55,14 @@ class ClothTracker(Node):
         self.mask_pub = self.create_publisher(Image, '/grounded_sam2/mask', 10)
         self.debug_pub = self.create_publisher(Image, '/grounded_sam2/debug_image', 10)
         self.sub = self.create_subscription(
-            Image, args.image_topic, self.on_image, qos_profile_sensor_data)
+            image_type(args.image_topic), args.image_topic, self.on_image, qos_profile_sensor_data)
         self.worker = threading.Thread(target=self.run_tracking, daemon=True)
         self.worker.start()
         self.get_logger().info(f'RGB: {args.image_topic} | window: {args.chunk_size}')
 
     def on_image(self, msg):
         try:
-            item = (self.bridge.imgmsg_to_cv2(msg, 'bgr8').copy(), msg.header)
+            item = (decode_bgr(msg, self.bridge), msg.header)
             if self.frames.full():
                 try:
                     self.frames.get_nowait()
@@ -208,7 +214,7 @@ class ClothTracker(Node):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument('--image-topic', default='/head_camera/d435/color/image_raw')
+    p.add_argument('--image-topic', default='/head_camera/d435/color/image_raw/compressed')
     p.add_argument('--chunk-size', type=int, default=4)
     p.add_argument('--queue-size', type=int, default=12)
     p.add_argument('--prompt', default=PROMPT)

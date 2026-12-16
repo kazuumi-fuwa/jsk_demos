@@ -21,7 +21,7 @@ from PIL import Image as PILImage
 DINO_ID = "IDEA-Research/grounding-dino-tiny"
 SAM_ID = "facebook/sam2.1-hiera-tiny"
 
-TOPIC = "/camera/camera/color/image_raw"
+TOPIC = "/camera/camera/color/image_raw/compressed"
 PROMPT = "a tablecloth. a piece of fabric. a cloth."
 
 BOX_THRESHOLD = 0.25
@@ -34,7 +34,8 @@ def capture_camera(timeout=15.0):
     from cv_bridge import CvBridge
     from rclpy.node import Node
     from rclpy.qos import qos_profile_sensor_data
-    from sensor_msgs.msg import Image
+    from sensor_msgs.msg import CompressedImage
+    from perception.camera_images import decode_bgr
 
     rclpy.init()
     node = Node("sam2_camera_capture")
@@ -43,14 +44,13 @@ def capture_camera(timeout=15.0):
 
     def callback(msg):
         if not received:
-            received.append(
-                bridge.imgmsg_to_cv2(
-                    msg, desired_encoding="bgr8"
-                ).copy()
-            )
+            try:
+                received.append(decode_bgr(msg, bridge))
+            except (ValueError, cv2.error) as exc:
+                node.get_logger().warn(f"RGB decode: {exc}", throttle_duration_sec=5)
 
     sub = node.create_subscription(
-        Image, TOPIC, callback, qos_profile_sensor_data
+        CompressedImage, TOPIC, callback, qos_profile_sensor_data
     )
 
     print(f"[Camera] Waiting for {TOPIC}", flush=True)

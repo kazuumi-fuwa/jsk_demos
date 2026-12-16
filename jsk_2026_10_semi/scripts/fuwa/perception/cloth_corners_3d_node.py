@@ -16,12 +16,18 @@ import cv2
 import numpy as np
 import rclpy
 from cv_bridge import CvBridge
+
+if __package__:
+    from .camera_images import decode_depth, image_type
+else:
+    from camera_images import decode_depth, image_type
+
 from geometry_msgs.msg import Point32, PolygonStamped
 from rclpy.duration import Duration
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from rclpy.time import Time
-from sensor_msgs.msg import CameraInfo, Image
+from sensor_msgs.msg import CameraInfo
 from tf2_ros import Buffer, TransformException, TransformListener
 
 
@@ -49,7 +55,7 @@ class Corner3D(Node):
     def __init__(self):
         super().__init__('cloth_corners_3d_node')
         self.declare_parameter('corners_topic', '/cloth/corners_2d')
-        self.declare_parameter('depth_topic', '/head_camera/d435/depth/image_rect_raw')
+        self.declare_parameter('depth_topic', '/head_camera/d435/depth/image_rect_raw/compressedDepth')
         self.declare_parameter('color_info_topic', '/head_camera/d435/color/camera_info')
         self.declare_parameter('depth_info_topic', '/head_camera/d435/depth/camera_info')
         self.declare_parameter('target_frame', 'pelvis')
@@ -66,7 +72,8 @@ class Corner3D(Node):
         self.tf_buffer = Buffer(cache_time=Duration(seconds=20))
         self.tf_listener = TransformListener(self.tf_buffer, self)
         self.pub = self.create_publisher(PolygonStamped, '/cloth/corners_3d', 10)
-        self.create_subscription(Image, str(self.get_parameter('depth_topic').value), self.on_depth,
+        depth_topic = str(self.get_parameter('depth_topic').value)
+        self.create_subscription(image_type(depth_topic), depth_topic, self.on_depth,
                                  qos_profile_sensor_data)
         self.create_subscription(CameraInfo, str(self.get_parameter('color_info_topic').value), self.on_color_info,
                                  qos_profile_sensor_data)
@@ -78,12 +85,9 @@ class Corner3D(Node):
 
     def on_depth(self, msg):
         try:
-            if msg.encoding not in ('16UC1','32FC1'):
-                self.get_logger().warn(f'Unsupported depth encoding: {msg.encoding}', throttle_duration_sec=5)
-                return
-            depth = self.bridge.imgmsg_to_cv2(msg, desired_encoding='passthrough').copy()
+            encoding, depth = decode_depth(msg, self.bridge)
             with self.lock:
-                self.depth_frames.append((stamp_ns(msg.header), msg.header.frame_id, msg.encoding, depth))
+                self.depth_frames.append((stamp_ns(msg.header), msg.header.frame_id, encoding, depth))
         except Exception as exc:
             self.get_logger().error(f'Depth decode: {exc}')
 

@@ -90,12 +90,13 @@ ros2 launch g1_moveit_config moveit_rviz.launch.py
 
 ```bash
 ros2 topic list -t
-ros2 topic info /head_camera/d435/depth/image_rect_raw -v
-ros2 topic echo /head_camera/d435/depth/image_rect_raw --once --field encoding
+ros2 topic info /head_camera/d435/color/image_raw/compressed -v
+ros2 topic info /head_camera/d435/depth/image_rect_raw/compressedDepth -v
+ros2 topic echo /head_camera/d435/depth/image_rect_raw/compressedDepth --once --field format --qos-reliability best_effort
 ros2 run tf2_ros tf2_echo pelvis d435_color_optical_frame
 ```
 
-深度は `sensor_msgs/msg/Image` の `16UC1` が必要。カラー・深度の CameraInfo と、画像時刻における depth optical → color optical → `pelvis` の TF が必要。`tf2_echo` の成功は最新時刻の接続確認であり、画像時刻の TF の正しさや較正精度を保証しない。実際の frame 名が違う場合は画像と CameraInfo の `header.frame_id` を確認する。
+両トピックの型が `sensor_msgs/msg/CompressedImage` で配信元があることを確認する。目標生成には深度の format が `16UC1; compressedDepth png`（旧形式は `16UC1; compressedDepth`）のものを使う。RVL は未対応。カラー・深度の CameraInfo と、画像時刻における depth optical → color optical → `pelvis` の TF が必要。`tf2_echo` の成功は最新時刻の接続確認であり、画像時刻の TF の正しさや較正精度を保証しない。実際の frame 名が違う場合は画像と CameraInfo の `header.frame_id` を確認する。
 
 `depth_scale_m_per_unit` は深度の整数値１単位あたりのメートル数。カメラのドライバ／SDK 設定で確認する。過去の rosbag では仮に 0.001 を使って計算できたが、実機の値を検証したわけではない。確認できた値を、目標生成を起動するターミナルで設定する。
 
