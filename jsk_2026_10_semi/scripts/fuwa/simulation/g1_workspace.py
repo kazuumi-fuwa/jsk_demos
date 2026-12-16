@@ -24,6 +24,8 @@ def config_workspace(path):
         if type(cfg.get(key)) is not int or not 2<=cfg[key]<=100: raise ValueError('Invalid '+key)
     for key in ('hand_separation_m','orientation_tolerance_rad','orientation_weight_m_per_rad'):
         if type(cfg.get(key)) not in (int,float) or not np.isfinite(cfg[key]) or cfg[key]<=0: raise ValueError('Invalid '+key)
+    center=cfg.get('hand_center_y_m',0.0)
+    if type(center) not in (int,float) or not np.isfinite(center): raise ValueError('Invalid hand_center_y_m')
     dist=cfg.get('distances_m')
     if not isinstance(dist,list) or not dist or any(type(v) not in (int,float) or not np.isfinite(v) or v<0 for v in dist): raise ValueError('Invalid distances_m')
     for key in ('left_orientation_wxyz','right_orientation_wxyz'):
@@ -51,7 +53,7 @@ def evaluate_grid(model,data,cfg,ws,mode,group):
     ref=target_orientations(data,ws) if mode=='pose' else None
     active={'left':(0,),'right':(1,),'both':(0,1)}[group]
     result=[]
-    cy=cfg['robot']['base_y_m']
+    cy=ws.get('hand_center_y_m',0.0)
     for z in np.linspace(*ws['z_range_m'],ws['z_samples']):
         for x in np.linspace(*ws['x_range_m'],ws['x_samples']):
             goal=targets(x,z,ws['hand_separation_m'],cy)
@@ -66,7 +68,7 @@ def waypoint_comparison(cfg,cloth,ws,distance):
     settings=copy.deepcopy(cfg['ik']);settings['orientation_tolerance_rad']=ws['orientation_tolerance_rad'];settings['orientation_weight_m_per_rad']=ws['orientation_weight_m_per_rad']
     initial=data.qpos.copy();contacts=collisions(model,data,0.0);reference=target_orientations(data,ws)
     waypoints=yaml.safe_load((Path(__file__).resolve().parent/'config/near_edge_candidate.yaml').read_text())['waypoints']
-    goal_y=ws['hand_separation_m'];cy=cfg['robot']['base_y_m'];out={}
+    goal_y=ws['hand_separation_m'];cy=ws.get('hand_center_y_m',0.0);out={}
     for mode in ('position','pose'):
         ref=reference if mode=='pose' else None
         # Independent success counts and a separately checked continuous chain. Failed chain stops.
@@ -103,6 +105,8 @@ def alternative_report(cfg,cloth,ws,plan):
     for key in ('base_distance_m','hand_separation_m'):
         if type(plan.get(key)) not in (int,float) or not np.isfinite(plan[key]) or plan[key]<=0:
             raise ValueError('Invalid alternative plan '+key)
+    cy=plan.get('hand_center_y_m',0.0)
+    if type(cy) not in (int,float) or not np.isfinite(cy): raise ValueError('Invalid alternative hand_center_y_m')
     waypoints=plan.get('waypoints')
     if not isinstance(waypoints,list) or not waypoints: raise ValueError('Missing alternative waypoints')
     for item in waypoints:
@@ -114,7 +118,7 @@ def alternative_report(cfg,cloth,ws,plan):
     settings=copy.deepcopy(cfg['ik']);settings['orientation_tolerance_rad']=ws['orientation_tolerance_rad'];settings['orientation_weight_m_per_rad']=ws['orientation_weight_m_per_rad']
     reference=target_orientations(data,ws);q=data.qpos.copy();entries=[];failed=False
     for item in waypoints:
-        goal=targets(item['x'],item['z'],plan['hand_separation_m'],cfg['robot']['base_y_m'])
+        goal=targets(item['x'],item['z'],plan['hand_separation_m'],cy)
         if failed:
             entries.append({'name':item['name'],'success':False,'reason':'not attempted after previous failure'});continue
         result,qnext=solve_configured(model,q,goal,settings,orientations=reference if plan['mode']=='pose' else None)
@@ -127,6 +131,8 @@ def alternative_report(cfg,cloth,ws,plan):
 
 def plot_grid(points,ws,cloth,path,title,waypoints):
     t=cloth['table']; tx,ty=t['position']; xmin,xmax=ws['x_range_m'];zmin,zmax=ws['z_range_m']
+    xmin=min(xmin,min(w['x'] for w in waypoints)-.02);xmax=max(xmax,max(w['x'] for w in waypoints)+.02)
+    zmin=min(zmin,min(w['z'] for w in waypoints)-.02);zmax=max(zmax,max(w['z'] for w in waypoints)+.02)
     def xy(x,z):return 70+(x-xmin)/(xmax-xmin)*680,500-(z-zmin)/(zmax-zmin)*400
     svg=[f'<svg xmlns="http://www.w3.org/2000/svg" width="850" height="590"><rect width="100%" height="100%" fill="white"/><text x="15" y="24" font-size="15">{title}</text><rect x="70" y="100" width="680" height="400" fill="none" stroke="black"/>']
     x0,z0=xy(tx-t['depth']/2,t['height']);x1,z1=xy(tx+t['depth']/2,t['height']-t['thickness'])
@@ -144,12 +150,15 @@ def plot_grid(points,ws,cloth,path,title,waypoints):
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--config',default='simulation/config/g1_cloth_simulation.yaml');p.add_argument('--workspace',default='simulation/config/g1_workspace.yaml');p.add_argument('--output',default='simulation/results/g1_workspace');p.add_argument('--alternative',default='simulation/config/g1_alternative_path.yaml');a=p.parse_args()
     cfg,cloth=parse_inputs(a.config);ws=config_workspace(a.workspace);output=Path(a.output);output.mkdir(parents=True,exist_ok=True);started=time.monotonic()
-    model,data,scene=build_scene(cfg,cloth,False);waypoints=yaml.safe_load((Path(__file__).resolve().parent/'config/near_edge_candidate.yaml').read_text())['waypoints'];grids={}
+    model,data,scene=build_scene(cfg,cloth,False);waypoints=yaml.safe_load((Path(__file__).resolve().parent/'config/near_edge_candidate.yaml').read_text())['waypoints']
+    initial_x=cloth['table']['position'][0]-cloth['table']['depth']/2-cloth['cloth']['length']-.03
+    original_plot=[{'name':'initial_grasp','x':initial_x,'z':cloth['table']['height']+cloth['motion']['initial_height']}]+waypoints
+    grids={}
     for mode in ('position','pose'):
         for group in ('left','right','both'):
             print(f'Sampling {group} {mode} ...',flush=True)
             points=evaluate_grid(model,data,cfg,ws,mode,group);key=group+'_'+mode;grids[key]=points
-            plot_grid(points,ws,cloth,output/(key+'.svg'),f'{group} | {mode} IK | {ws["hand_separation_m"]:.2f} m separation',waypoints)
+            plot_grid(points,ws,cloth,output/(key+'.svg'),f'{group} | {mode} IK | {ws["hand_separation_m"]:.2f} m separation',original_plot)
             (output/(key+'.json')).write_text(json.dumps(points,indent=2)+'\n')
     comparisons=[]
     for distance in ws['distances_m']:
@@ -158,7 +167,7 @@ def main():
     candidate=alternative_report(cfg,cloth,ws,alternative)
     alt_cfg=copy.deepcopy(cfg);alt_cfg['robot']['base_x_m']=None;alt_cfg['robot']['near_edge_distance_m']=alternative['base_distance_m']
     alt_model,alt_data,_=build_scene(alt_cfg,cloth,False)
-    alt_ws=copy.deepcopy(ws);alt_ws['hand_separation_m']=alternative['hand_separation_m']
+    alt_ws=copy.deepcopy(ws);alt_ws['hand_separation_m']=alternative['hand_separation_m'];alt_ws['hand_center_y_m']=alternative.get('hand_center_y_m',0.0)
     alt_grid=evaluate_grid(alt_model,alt_data,alt_cfg,alt_ws,alternative['mode'],'both')
     plot_grid(alt_grid,alt_ws,cloth,output/'alternative_workspace.svg','Both arms | alternative pose IK | base distance '+str(alternative['base_distance_m'])+' m',alternative['waypoints'])
     (output/'alternative_workspace.json').write_text(json.dumps(alt_grid,indent=2)+'\n')

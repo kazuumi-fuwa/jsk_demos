@@ -1,0 +1,62 @@
+waist_bounds:
+  waist_yaw_joint:
+  - -0.35
+  - 0.35
+  waist_roll_joint:
+  - -0.2
+  - 0.2
+  waist_pitch_joint:
+  - -0.2
+  - 0.25
+posture_weight: 0.02
+actuator_kp: 400.0
+actuator_kv: 20.0
+actuator_force_limit: 80.0
+control_speed_rad_s: 0.25
+max_stretch_ratio: 1.5
+record_interval_s: 0.02
+initial_arm_positions:
+  left_shoulder_pitch_joint: 0.21931236641274185
+  left_shoulder_roll_joint: 0.967470967423779
+  left_shoulder_yaw_joint: 0.018927056787490786
+  left_elbow_joint: 0.34332292719891877
+  left_wrist_roll_joint: 0.10817053304608248
+  left_wrist_pitch_joint: -0.43337402843939987
+  left_wrist_yaw_joint: 0.02197918927837599
+  right_shoulder_pitch_joint: 0.3080613647843505
+  right_shoulder_roll_joint: -0.9085098397408682
+  right_shoulder_yaw_joint: -0.047188061596401945
+  right_elbow_joint: 0.36345952247784885
+  right_wrist_roll_joint: 0.5472407815411681
+  right_wrist_pitch_joint: -0.2877727517432161
+  right_wrist_yaw_joint: 0.42612002608526783
+hands:
+  grasp_offset_m:
+    left:
+    - -0.07775792527463704
+    - -0.12792606574485502
+    - 0.03358228902813589
+    right:
+    - -0.05509964027982235
+    - -0.158925526166904
+    - -0.03264831257008365
+  closed:
+    left:
+      thumb_proximal_yaw: 1.106244170996357
+      thumb_proximal_pitch: 0.06326922725219504
+      index_proximal: 0.9738682732967813
+      middle_proximal: 0.6663095943374313
+      ring_proximal: 0.6663095943374313
+      pinky_proximal: 0.6663095943374313
+    right:
+      thumb_proximal_yaw: 0.9008780619981904
+      thumb_proximal_pitch: 0.28297289734369785
+      index_proximal: 0.603546852489632
+      middle_proximal: 0.671502872058414
+      ring_proximal: 0.671502872058414
+      pinky_proximal: 0.671502872058414
+  kp: 3.0
+  kv: 0.08
+  force_limit: 1.0
+  speed_rad_s: 0.4
+fabric_tilt_rad: -0.1

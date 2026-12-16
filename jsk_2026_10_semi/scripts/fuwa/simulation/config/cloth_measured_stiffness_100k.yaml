@@ -1,0 +1,48 @@
+# Measured table/cloth dimensions; material, thickness and initial placement are assumptions.
+table:
+  width: 0.70  # maximum width; front/rear widths define the collision mesh
+  front_width: 0.60
+  rear_width: 0.70
+  depth: 0.50
+  height: 0.70
+  thickness: 0.03
+  position: [0.0, 0.0]
+  friction: 0.5
+cloth:
+  width: 0.56
+  length: 0.56
+  mass: 0.10
+  grid_x: 9
+  grid_y: 9
+  radius: 0.004
+  young: 100000.0  # Uncalibrated sensitivity trial: twice the baseline
+  poisson: 0.4
+  thickness: 0.00134
+  damping: 0.001
+  friction: 0.5
+  selfcollide: auto
+motion:
+  initial_height: 0.80  # assumed preview placement above the robot; not measured
+  lift_height: 0.08
+  hand_separation: 0.56
+  far_edge_overhang: 0.05
+  lower_height: 0.12
+  pull_height: 0.12
+  pull_distance: 0.35
+  pull_speed: 0.10
+  release_height: 0.07
+  release_offset: 0.02
+  lift_time: 1.0
+  stretch_time: 1.0
+  reach_time: 2.0
+  lower_time: 1.0
+  release_time: 1.0
+  settle_time: 3.0
+  initialize_min_time: 1.0
+  initialize_max_time: 15.0
+  stable_speed: 0.15
+simulation:
+  timestep: 0.001
+  max_stretch_ratio: 1.5
+  stretch_warning_ratio: 1.1
+  seed: 42

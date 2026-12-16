@@ -1,0 +1,21 @@
+# Simulation-only, exploratory. Acceptance thresholds are provisional, not fabric specifications.
+criteria:
+  min_coverage: 0.60
+  min_table_vertex_fraction: 0.75
+  max_drop_below_table_m: 0.10
+  max_stretch: 1.10
+  max_grip_error_m: 0.030
+  max_finger_deviation_rad: 0.15
+  max_final_cloth_speed_m_s: 0.05
+  min_joint_margin_rad: 0.02
+  target_tolerance_m: 0.015
+  settling_s: 2.0
+candidates:
+  - {name: near_short, distance_m: 0.35, lift_m: 0.02, advance_m: 0.03, lower_m: 0.03, lean_rad: 0.00, move_s: 1.5, pose: false}
+  - {name: nominal_short, distance_m: 0.40, lift_m: 0.02, advance_m: 0.03, lower_m: 0.03, lean_rad: 0.00, move_s: 1.5, pose: false}
+  - {name: nominal_forward, distance_m: 0.40, lift_m: 0.03, advance_m: 0.06, lower_m: 0.05, lean_rad: 0.00, move_s: 2.0, pose: false}
+  - {name: nominal_lean, distance_m: 0.40, lift_m: 0.03, advance_m: 0.06, lower_m: 0.05, lean_rad: 0.06, move_s: 2.0, pose: false}
+  - {name: distant_short, distance_m: 0.45, lift_m: 0.02, advance_m: 0.04, lower_m: 0.03, lean_rad: 0.00, move_s: 2.0, pose: false}
+  - {name: nominal_pose, distance_m: 0.40, lift_m: 0.02, advance_m: 0.03, lower_m: 0.03, lean_rad: 0.00, move_s: 2.0, pose: true}
+  - {name: nominal_narrow, distance_m: 0.40, lift_m: 0.02, advance_m: 0.03, lower_m: 0.03, lean_rad: 0.00, separation_change_m: -0.02, move_s: 2.0, pose: false}
+  - {name: close_lean_slow, distance_m: 0.35, lift_m: 0.03, advance_m: 0.05, lower_m: 0.04, lean_rad: 0.04, separation_change_m: -0.01, move_s: 2.5, pose: true}

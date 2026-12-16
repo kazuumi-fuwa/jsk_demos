@@ -41,6 +41,9 @@ def validate(cfg):
     if c.get('selfcollide') not in ('auto','none','narrow','bvh','sap'): raise ValueError('invalid selfcollide')
     if m['hand_separation'] > c['width']*1.05: raise ValueError('hand separation exceeds cloth natural width by over 5%')
     if m['initialize_min_time'] > m['initialize_max_time']: raise ValueError('invalid initialization times')
+    for key in ('front_width', 'rear_width'):
+        if key in t and (type(t[key]) not in (int,float) or not math.isfinite(t[key]) or t[key]<=0): raise ValueError('invalid table '+key)
+    if ('front_width' in t) != ('rear_width' in t): raise ValueError('both trapezoid widths required')
     if t['thickness'] >= t['height']: raise ValueError('invalid table thickness')
     if s['timestep'] > .005 or not 1 < s['stretch_warning_ratio'] <= s['max_stretch_ratio']: raise ValueError('invalid timestep or stretch threshold')
 
@@ -52,11 +55,17 @@ def create_xml(cfg, attachments=None):
     ET.SubElement(root,'size',memory='100M')
     default=ET.SubElement(root,'default')
     ET.SubElement(default,'joint',damping='0.01')
+    if 'front_width' in t:
+        asset=ET.SubElement(root,'asset')
+        d=t['depth']/2; f=t['front_width']/2; r=t['rear_width']/2; h=t['thickness']/2
+        vertices=[(x,y,z) for z in (-h,h) for x,width in ((-d,f),(d,r)) for y in (-width,width)]
+        ET.SubElement(asset,'mesh',name='table_mesh',vertex=' '.join(str(v) for point in vertices for v in point))
     w=ET.SubElement(root,'worldbody')
     ET.SubElement(w,'light',pos='0 0 3',dir='0 0 -1')
     ET.SubElement(w,'geom',name='floor',type='plane',size='3 3 .1',friction='0.7 0.005 0.0001',rgba='.4 .4 .4 1')
     tx,ty=t['position']; top=t['height']
-    ET.SubElement(w,'geom',name='table',type='box',pos=f'{tx} {ty} {top-t["thickness"]/2}',size=f'{t["depth"]/2} {t["width"]/2} {t["thickness"]/2}',friction=f'{t["friction"]} .005 .0001',rgba='.55 .38 .2 1')
+    shape={'type':'mesh','mesh':'table_mesh'} if 'front_width' in t else {'type':'box','size':f'{t["depth"]/2} {t["width"]/2} {t["thickness"]/2}'}
+    ET.SubElement(w,'geom',name='table',pos=f'{tx} {ty} {top-t["thickness"]/2}',friction=f'{t["friction"]} .005 .0001',rgba='.55 .38 .2 1',**shape)
     # The x-negative edge is held; grid x axis is depth, y is cloth width.
     center_x=tx-t['depth']/2-c['length']/2-.03
     z=top+m['initial_height']

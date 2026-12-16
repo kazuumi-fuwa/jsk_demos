@@ -11,6 +11,7 @@
     "x_samples": 8,
     "z_samples": 6,
     "hand_separation_m": 0.6,
+    "hand_center_y_m": 0.0,
     "distances_m": [
       0.1,
       0.15,
@@ -3283,7 +3284,7 @@
       "note": "continuous is a chain of 31-point joint-interpolated checks, not a time-parameterized trajectory or proof of full path safety"
     }
   ],
-  "duration_s": 10.931784131998938,
+  "duration_s": 10.841946235999785,
   "limitations": [
     "IK is local search from one initial state",
     "31 joint interpolation samples per segment",

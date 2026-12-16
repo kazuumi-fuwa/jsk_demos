@@ -2,6 +2,7 @@
   "plan": {
     "base_distance_m": 0.1,
     "hand_separation_m": 0.6,
+    "hand_center_y_m": 0.0,
     "mode": "pose",
     "waypoints": [
       {

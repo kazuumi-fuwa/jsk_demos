@@ -1,0 +1,27 @@
+# Simulation-only assumed posture; waist is straight, left home measurement was used as IK seed.
+waist_bounds:
+  waist_yaw_joint: [-0.35, 0.35]
+  waist_roll_joint: [-0.20, 0.20]
+  waist_pitch_joint: [-0.20, 0.25]
+posture_weight: 0.02
+actuator_kp: 400.0
+actuator_kv: 20.0
+actuator_force_limit: 80.0
+control_speed_rad_s: 0.25
+max_stretch_ratio: 1.5
+record_interval_s: 0.02
+initial_arm_positions:
+  left_shoulder_pitch_joint: 0.09109402183654462
+  left_shoulder_roll_joint: 0.5562291181672584
+  left_shoulder_yaw_joint: -0.3827735765518923
+  left_elbow_joint: 0.3772710938688606
+  left_wrist_roll_joint: 0.2578393452299016
+  left_wrist_pitch_joint: 0.6074084062415541
+  left_wrist_yaw_joint: 1.1148677315701443
+  right_shoulder_pitch_joint: 0.36331018073840265
+  right_shoulder_roll_joint: -0.3631342357187623
+  right_shoulder_yaw_joint: -0.05752596024733341
+  right_elbow_joint: -0.016816338791467583
+  right_wrist_roll_joint: -0.2753280210725797
+  right_wrist_pitch_joint: 0.21270266104488936
+  right_wrist_yaw_joint: 0.11161669377572897

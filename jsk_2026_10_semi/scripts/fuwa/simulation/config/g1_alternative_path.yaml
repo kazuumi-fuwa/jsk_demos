@@ -1,6 +1,7 @@
 # Untested cloth outcome. Kinematic exploration only; values are not robot commands.
 base_distance_m: 0.10
 hand_separation_m: 0.60
+hand_center_y_m: 0.0  # world Y
 mode: pose
 # Palm orientation is fixed to its initial model orientation, not a calibrated grasp.
 waypoints:

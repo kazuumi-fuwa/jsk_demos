@@ -15,8 +15,14 @@ from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from rclpy.time import Time
 from cv_bridge import CvBridge
+
+if __package__:
+    from .camera_images import decode_depth, image_type
+else:
+    from camera_images import decode_depth, image_type
+
 from geometry_msgs.msg import PolygonStamped, PointStamped
-from sensor_msgs.msg import Image, CameraInfo
+from sensor_msgs.msg import CameraInfo
 from tf2_ros import Buffer, TransformListener, TransformException
 
 NAMES = ('top_left', 'bottom_left', 'bottom_right', 'top_right')
@@ -44,7 +50,7 @@ class ClothTargetNode(Node):
     def __init__(self):
         super().__init__('cloth_target_node')
         for key, value in {
-            'depth_topic': '/head_camera/d435/depth/image_rect_raw',
+            'depth_topic': '/head_camera/d435/depth/image_rect_raw/compressedDepth',
             'color_info_topic': '/head_camera/d435/color/camera_info',
             'depth_info_topic': '/head_camera/d435/depth/camera_info',
             'depth_scale_m_per_unit': 0.0,  # MUST verify driver/SDK; no default guess
@@ -63,7 +69,8 @@ class ClothTargetNode(Node):
         self.tf_listener = TransformListener(self.tf_buffer, self)
         self.publisher = self.create_publisher(PointStamped, '/cloth/grasp_target', 10)
         self.create_subscription(PolygonStamped, '/cloth/corners_2d', self.on_corners, 10)
-        self.create_subscription(Image, str(self.param('depth_topic')), self.on_depth,
+        depth_topic = str(self.param('depth_topic'))
+        self.create_subscription(image_type(depth_topic), depth_topic, self.on_depth,
                                  qos_profile_sensor_data)
         self.create_subscription(CameraInfo, str(self.param('color_info_topic')),
                                  self.on_color_info, qos_profile_sensor_data)
@@ -117,8 +124,8 @@ class ClothTargetNode(Node):
         ci, di = self.color_info, self.depth_info
         if ci.distortion_model not in ('plumb_bob', 'rational_polynomial'):
             raise ValueError('Unsupported RGB distortion model')
-        depth = self.bridge.imgmsg_to_cv2(depth_msg, desired_encoding='passthrough')
-        if depth.dtype != np.uint16 or depth.ndim != 2:
+        encoding, depth = decode_depth(depth_msg, self.bridge)
+        if encoding != '16UC1' or depth.dtype != np.uint16 or depth.ndim != 2:
             raise ValueError('Expected 16UC1 depth; adapt code for 32FC1')
         if (depth.shape[1], depth.shape[0]) != (di.width, di.height):
             raise ValueError('Depth size differs from CameraInfo')

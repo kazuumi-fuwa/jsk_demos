@@ -15,7 +15,7 @@ import mujoco
 import numpy as np
 import yaml
 from simulate_cloth import create_xml,load_config
-from g1_ik import ARM_NAMES, collisions, joint_indices, positions, solve, solve_configured
+from g1_ik import ARM_NAMES, WAIST_NAMES, collisions, joint_indices, positions, solve, solve_configured
 
 
 def parse_inputs(path):
@@ -28,6 +28,8 @@ def parse_inputs(path):
         if type(robot.get(name)) not in (int,float) or not math.isfinite(robot[name]): raise ValueError('Invalid robot.'+name)
     if robot['near_edge_distance_m']<0 or robot['floor_clearance_m']<0: raise ValueError('Distance/clearance must be nonnegative')
     if robot.get('base_x_m') is not None and (type(robot['base_x_m']) not in (int,float) or not math.isfinite(robot['base_x_m'])): raise ValueError('Invalid base_x_m')
+    height=robot.get('pelvis_height_m')
+    if height is not None and (type(height) not in (int,float) or not math.isfinite(height) or height<=0): raise ValueError('Invalid pelvis_height_m')
     for side in ('left','right'):
         p=robot.get(side+'_grasp_offset_m')
         if not isinstance(p,list) or len(p)!=3 or any(type(v) not in (float,int) or not math.isfinite(v) for v in p): raise ValueError('Invalid '+side+' offset')
@@ -69,29 +71,36 @@ def source_robot(config):
     return mjcf,assets,srdf,-min(bottom)
 
 
-def build_scene(config, cloth_cfg, include_cloth=True):
+def build_scene(config, cloth_cfg, include_cloth=True, include_waist=False, scene_editor=None, include_hands=False):
     robot,assets,srdf,foot_height=source_robot(config)
     robot_world=robot.find('worldbody'); pelvis=robot_world.find("body[@name='pelvis']")
     if pelvis is None: raise RuntimeError('No pelvis body in generated robot')
     # Remove all non-arm joints: these bodies become rigid; no actuators or joints command fingers/legs/waist.
     for body in pelvis.iter('body'):
         for joint in list(body.findall('joint')):
-            if joint.get('name') not in ARM_NAMES: body.remove(joint)
+            if joint.get('name') not in ARM_NAMES and not (include_waist and joint.get('name') in WAIST_NAMES) and not (include_hands and (joint.get('name','').startswith(('L_','R_')))): body.remove(joint)
     for side in ('left','right'):
         name=('L' if side=='left' else 'R')+'_hand_base_link'
         body=pelvis.find(".//body[@name='"+name+"']")
         if body is None: raise RuntimeError('Missing Inspire palm '+name)
         ET.SubElement(body,'site',name=side+'_grasp',pos=' '.join(map(str,config['robot'][side+'_grasp_offset_m'])),size='.015',rgba='0 1 0 1')
+    for side in ('left','right'):
+        wrist=pelvis.find(".//body[@name='"+side+"_wrist_yaw_link']")
+        if wrist is None: raise RuntimeError('Missing wrist '+side)
+        ET.SubElement(wrist,'site',name=side+'_wrist',pos='0 0 0',size='.01',rgba='0 1 1 1')
     table=cloth_cfg['table']; robot_cfg=config['robot']; tx,ty=table['position']
     bx=robot_cfg.get('base_x_m'); bx=tx-table['depth']/2-robot_cfg['near_edge_distance_m'] if bx is None else bx
-    bz=foot_height+robot_cfg['floor_clearance_m']; yaw=robot_cfg['base_yaw_rad']
+    bz=robot_cfg.get('pelvis_height_m',foot_height+robot_cfg['floor_clearance_m']); yaw=robot_cfg['base_yaw_rad']
     pelvis.set('pos',f'{bx} {robot_cfg["base_y_m"]} {bz}'); pelvis.set('quat',f'{math.cos(yaw/2)} 0 0 {math.sin(yaw/2)}')
     scene=ET.fromstring(create_xml(cloth_cfg)); scene.insert(0,ET.Element('compiler',angle='radian',fusestatic='false')); world=scene.find('worldbody')
     if not include_cloth:
         for flex in list(world.findall('flexcomp')): world.remove(flex)
     world.append(pelvis)
     asset=robot.find('asset')
-    if asset is not None: scene.insert(2,asset)
+    if asset is not None:
+        scene_asset=scene.find('asset')
+        if scene_asset is None: scene.insert(2,asset)
+        else: scene_asset.extend(list(asset))
     # Match explicit SRDF exclusions where both bodies still exist.
     known={b.get('name') for b in pelvis.iter('body')}
     pairs=set()
@@ -101,19 +110,24 @@ def build_scene(config, cloth_cfg, include_cloth=True):
         if a in known and b in known and a!=b:
             pair=tuple(sorted((a,b)))
             if pair not in pairs: ET.SubElement(contact,'exclude',body1=a,body2=b); pairs.add(pair)
+    if scene_editor is not None: scene_editor(scene)
     model=mujoco.MjModel.from_xml_string(ET.tostring(scene,encoding='unicode'),assets)
     data=mujoco.MjData(model); qa,_,js=joint_indices(model)
     if not np.all(model.jnt_limited[js]) or not np.all(np.isfinite(model.jnt_range[js])) or np.any(model.jnt_range[js,0] >= model.jnt_range[js,1]):
         raise ValueError('Every arm joint must have finite valid position limits')
-    extra=[model.joint(i).name for i in range(model.njnt) if model.joint(i).name not in ARM_NAMES and not (include_cloth and (model.body(model.jnt_bodyid[i]).name or '').startswith('cloth_'))]
+    extra=[model.joint(i).name for i in range(model.njnt) if model.joint(i).name not in ARM_NAMES and not (include_waist and model.joint(i).name in WAIST_NAMES) and not (include_hands and (model.joint(i).name or '').startswith(('L_','R_'))) and not (include_cloth and (model.body(model.jnt_bodyid[i]).name or '').startswith('cloth_'))]
     if extra: raise RuntimeError(f'Unexpected non-arm joints: {extra}')
+    if include_waist:
+        for name in WAIST_NAMES:
+            j=model.joint(name).id
+            if not model.jnt_limited[j] or not np.isfinite(model.jnt_range[j]).all() or model.jnt_range[j,0]>=model.jnt_range[j,1]: raise ValueError('Invalid waist limits: '+name)
     for name,value in robot_cfg['initial_arm_positions'].items():
         j=model.joint(name).id
         if not model.jnt_range[j,0]<=value<=model.jnt_range[j,1]: raise ValueError('Initial joint outside limits: '+name)
         data.qpos[model.jnt_qposadr[j]]=value
     mujoco.mj_forward(model,data)
     return model,data,{'pelvis_position_m':[float(bx),float(robot_cfg['base_y_m']),float(bz)],'pelvis_yaw_rad':yaw,
-                       'foot_collision_bottom_m':float(robot_cfg['floor_clearance_m']),'srdf_exclusions':len(pairs),
+                       'foot_collision_bottom_m':float(bz-foot_height),'srdf_exclusions':len(pairs),
                        'scene_has_unattached_cloth':include_cloth,'urdf':str(Path(config['model']['description_dir'])/config['model']['urdf_name'])}
 
 
@@ -237,6 +251,10 @@ def main():
     if a.multistart<0 or a.multistart>100: p.error('--multistart must be in [0,100]')
     if a.multistart and not a.waypoints: p.error('--multistart requires --waypoints')
     if a.waypoints and a.scene!='arms': p.error('--waypoints requires --scene arms')
+    info['initial_contacts']=collisions(model,data,config['ik']['collision_margin_m'])
+    info['all_initial_contacts']=[{'geom1': model.geom(int(c.geom1)).name if c.geom1 >= 0 else 'flex',
+                                   'geom2': model.geom(int(c.geom2)).name if c.geom2 >= 0 else 'flex',
+                                   'distance_m': float(c.dist)} for c in data.contact[:data.ncon]]
     print(json.dumps(info,indent=2),flush=True)
     if a.waypoints:
         report=waypoint_report(config,model,data);report['scene']=info

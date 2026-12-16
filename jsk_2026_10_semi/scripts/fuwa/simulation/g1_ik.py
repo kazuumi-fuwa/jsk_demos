@@ -5,6 +5,7 @@ import mujoco
 ARM_NAMES = tuple(f'{side}_{joint}_joint' for side in ('left','right') for joint in
                   ('shoulder_pitch','shoulder_roll','shoulder_yaw','elbow','wrist_roll','wrist_pitch','wrist_yaw'))
 
+WAIST_NAMES = ('waist_yaw_joint', 'waist_roll_joint', 'waist_pitch_joint')
 
 def joint_indices(model):
     joints=[model.joint(n).id for n in ARM_NAMES]
@@ -140,3 +141,70 @@ def solve_configured(model, initial_qpos, targets, settings, active=(0,1), orien
             'errors_m':best_errors.tolist() if best_errors is not None else None,
             'orientation_errors_rad':best_orientation.tolist() if best_orientation is not None else None,
             'contacts':[],'iterations':settings['max_iterations']},None
+
+
+def solve_wrist(model, initial_qpos, seed_qpos, targets, settings, active=(0,), waist_mode='arm_only', orientations=None, site_suffix='wrist', posture_weight=0.0, waist_bounds=None):
+    """Wrist or grasp-site IK with shared waist; validate path from initial state."""
+    if site_suffix not in ('wrist','grasp'): raise ValueError('Invalid site suffix')
+    active=tuple(active)
+    if not active or len(set(active)) != len(active) or any(i not in (0,1) for i in active): raise ValueError('Invalid active arms')
+    waist={'arm_only':(), 'arm_with_waist_pitch':(WAIST_NAMES[2],), 'arm_with_waist':WAIST_NAMES}.get(waist_mode)
+    if waist is None: raise ValueError('Invalid waist mode')
+    names=[name for i in active for name in ARM_NAMES[i*7:(i+1)*7]]+list(waist)
+    joints=np.array([model.joint(name).id for name in names]); qa=model.jnt_qposadr[joints]; da=model.jnt_dofadr[joints]
+    limits=model.jnt_range[joints].copy()
+    if waist_bounds is not None:
+        for i,name in enumerate(names):
+            if name in waist_bounds:
+                bounds=np.asarray(waist_bounds[name],dtype=float)
+                if bounds.shape!=(2,) or not np.isfinite(bounds).all() or bounds[0]>=bounds[1]: raise ValueError('Invalid waist bounds')
+                limits[i]=[max(limits[i,0],bounds[0]),min(limits[i,1],bounds[1])]
+                if limits[i,0]>=limits[i,1] or not limits[i,0]<=initial_qpos[qa[i]]<=limits[i,1]: raise ValueError('Waist outside configured limits')
+    if not np.isfinite(posture_weight) or posture_weight<0: raise ValueError('Invalid posture weight')
+    target=np.asarray(targets,dtype=float)
+    if target.shape!=(2,3) or not np.isfinite(target).all(): raise ValueError('Invalid targets')
+    if orientations is not None:
+        orientations=np.asarray(orientations,dtype=float)
+        if orientations.shape!=(2,3,3) or any(not np.allclose(r.T@r,np.eye(3),atol=1e-5) or not np.isclose(np.linalg.det(r),1.,atol=1e-5) for r in orientations): raise ValueError('Invalid orientations')
+    data=mujoco.MjData(model);data.qpos[:]=initial_qpos;data.qpos[qa]=np.clip(seed_qpos[qa],limits[:,0],limits[:,1])
+    best=float('inf'); best_result=None; weight=settings.get('orientation_weight_m_per_rad',.15)
+    for iteration in range(settings['max_iterations']):
+        mujoco.mj_forward(model,data)
+        xyz=np.array([data.site(side+'_'+site_suffix).xpos.copy() for side in ('left','right')])
+        rot=np.array([data.site(side+'_'+site_suffix).xmat.reshape(3,3).copy() for side in ('left','right')])
+        pe=np.linalg.norm(target-xyz,axis=1)
+        re=np.array([rotation_error(orientations[i],rot[i]) for i in range(2)]) if orientations is not None else None
+        oe=np.linalg.norm(re,axis=1) if re is not None else None
+        score=max(pe[list(active)])+(weight*max(oe[list(active)]) if oe is not None else 0)
+        if score<best:
+            best=score; best_result={'errors_m':pe.tolist(),'orientation_errors_rad':oe.tolist() if oe is not None else None,
+                    'joint_positions':{name:float(data.qpos[model.jnt_qposadr[model.joint(name).id]]) for name in ARM_NAMES+WAIST_NAMES},
+                    'actual_xyz_m':xyz.tolist(),'contacts':collisions(model,data,settings['collision_margin_m']),'iterations':iteration}
+        if all(pe[i]<=settings['position_tolerance_m'] and (oe is None or oe[i]<=settings.get('orientation_tolerance_rad',.1)) for i in active):
+            best_result={'errors_m':pe.tolist(),'orientation_errors_rad':oe.tolist() if oe is not None else None,
+                    'joint_positions':{name:float(data.qpos[model.jnt_qposadr[model.joint(name).id]]) for name in ARM_NAMES+WAIST_NAMES},
+                    'actual_xyz_m':xyz.tolist(),'contacts':collisions(model,data,settings['collision_margin_m']),'iterations':iteration}
+            for u in np.linspace(0,1,31):
+                probe=mujoco.MjData(model);probe.qpos[:]=initial_qpos;probe.qpos[qa]=initial_qpos[qa]+u*(data.qpos[qa]-initial_qpos[qa]);mujoco.mj_forward(model,probe)
+                contacts=collisions(model,probe,settings['collision_margin_m'])
+                if contacts:
+                    best_result.update(success=False,reason='collision along sampled joint path',contacts=contacts,path_fraction=float(u))
+                    return best_result,None
+            best_result.update(success=True,reason='IK succeeded; 31 path samples checked',contacts=[])
+            return best_result,data.qpos.copy()
+        rows=[];err=[]
+        for side in active:
+            jp=np.zeros((3,model.nv));jr=np.zeros((3,model.nv));mujoco.mj_jacSite(model,data,jp,jr,model.site(('left','right')[side]+'_'+site_suffix).id)
+            rows.append(jp[:,da]);err.extend(target[side]-xyz[side])
+            if re is not None: rows.append(weight*jr[:,da]);err.extend(weight*re[side])
+        j=np.vstack(rows);err=np.asarray(err);damp=settings['damping'];inv=np.linalg.solve(j@j.T+damp*damp*np.eye(len(err)),np.eye(len(err)));pinv=j.T@inv;dq=pinv@err
+        if posture_weight:
+            reference=initial_qpos[qa].copy()
+            for i,name in enumerate(names):
+                if name in WAIST_NAMES: reference[i]=np.clip(0.,limits[i,0],limits[i,1])
+            dq+=posture_weight*(np.eye(len(qa))-pinv@j)@(reference-data.qpos[qa])
+        peak=np.max(np.abs(dq));maxstep=settings['max_step_rad']
+        if peak>maxstep: dq*=maxstep/peak
+        data.qpos[qa]=np.clip(data.qpos[qa]+dq,limits[:,0]+1e-6,limits[:,1]-1e-6)
+    best_result.update(success=False,reason='IK did not converge')
+    return best_result,None

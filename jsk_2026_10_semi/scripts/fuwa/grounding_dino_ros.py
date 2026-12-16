@@ -11,7 +11,8 @@ from cv_bridge import CvBridge
 from PIL import Image as PILImage
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
-from sensor_msgs.msg import Image
+from sensor_msgs.msg import CompressedImage, Image
+from perception.camera_images import decode_bgr
 from transformers import (
     AutoProcessor,
     AutoModelForZeroShotObjectDetection,
@@ -48,8 +49,8 @@ class GroundingDinoNode(Node):
         )
 
         self.subscription = self.create_subscription(
-            Image,
-            "/camera/camera/color/image_raw",
+            CompressedImage,
+            "/camera/camera/color/image_raw/compressed",
             self.image_callback,
             qos_profile_sensor_data,
         )
@@ -69,9 +70,11 @@ class GroundingDinoNode(Node):
         self.get_logger().info("Ready. Waiting for camera images.")
 
     def image_callback(self, msg):
-        frame = self.bridge.imgmsg_to_cv2(
-            msg, desired_encoding="bgr8"
-        )
+        try:
+            frame = decode_bgr(msg, self.bridge)
+        except (ValueError, cv2.error) as exc:
+            self.get_logger().warn(f"RGB decode: {exc}", throttle_duration_sec=5)
+            return
 
         # 古い画像を蓄積せず、最新画像だけ保持
         with self.lock:

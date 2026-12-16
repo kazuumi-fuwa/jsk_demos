@@ -4,6 +4,7 @@ z_range_m: [0.70, 1.20]
 x_samples: 8
 z_samples: 6
 hand_separation_m: 0.60
+hand_center_y_m: 0.0  # world Y; independent of the robot base Y
 distances_m: [0.10, 0.15, 0.20, 0.25, 0.30, 0.35]
 orientation_tolerance_rad: 0.10
 orientation_weight_m_per_rad: 0.15

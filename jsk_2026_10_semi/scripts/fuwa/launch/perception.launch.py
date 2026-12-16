@@ -14,8 +14,8 @@ ROOT = Path(__file__).resolve().parent.parent
 DEFAULTS = {
     'model_python': str(Path.home() / 'fuwa/.venv-grounding/bin/python3'),
     'ros_python': '/usr/bin/python3',
-    'rgb_topic': '/head_camera/d435/color/image_raw',
-    'depth_topic': '/head_camera/d435/depth/image_rect_raw',
+    'rgb_topic': '/head_camera/d435/color/image_raw/compressed',
+    'depth_topic': '/head_camera/d435/depth/image_rect_raw/compressedDepth',
     'color_info_topic': '/head_camera/d435/color/camera_info',
     'depth_info_topic': '/head_camera/d435/depth/camera_info',
     'depth_scale': '0.0',

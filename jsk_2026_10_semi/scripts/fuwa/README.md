@@ -112,14 +112,16 @@ ros2 launch ./launch/perception.launch.py depth_scale:="$DEPTH_SCALE"
 
 第２引数の代わりに `FUWA_WORKSPACE_SETUP` でも指定できる。別 PC ではその PC のリポジトリとワークスペースのパスに変更する。ローカルの rosbag・模擬環境には `source tools/setup_environment.bash local /path/to/install/setup.bash` を使う。local は既定 domain 165 と localhost 限定、hardware は domain 164 と subnet 探索を設定する。ローカルの domain を変える場合は事前に `FUWA_LOCAL_DOMAIN_ID` を設定する。設定だけで既存プロセスを隔離できないため、別ターミナルの設定と配信元も確認する。
 
+カメラ側で RGB の `compressed` と深度の `compressedDepth`（16UC1、PNG）を配信する。両方とも型は `sensor_msgs/msg/CompressedImage`。配信確認は[カメラと TF の確認手順](TABLETOP_REACH.md#2-カメラと-tf-を確認するロボットは動かさない)を参照。生画像の rosbag を使う場合は `rgb_topic:=/head_camera/d435/color/image_raw depth_topic:=/head_camera/d435/depth/image_rect_raw` のように指定する。末尾が `/compressed` または `/compressedDepth` のときだけ圧縮画像として購読する。
+
 launch の引数は `ros2 launch ./launch/perception.launch.py --show-args` で確認できる。
 
 | 引数 | 既定値と意味 |
 |---|---|
 | `model_python` | `~/fuwa/.venv-grounding/bin/python3` の絶対パス。DINO/SAM2 と ROS モジュールを読める Python |
 | `ros_python` | `/usr/bin/python3`。他のノード用の ROS 互換 Python |
-| `rgb_topic` | `/head_camera/d435/color/image_raw` |
-| `depth_topic` | `/head_camera/d435/depth/image_rect_raw` |
+| `rgb_topic` | `/head_camera/d435/color/image_raw/compressed` |
+| `depth_topic` | `/head_camera/d435/depth/image_rect_raw/compressedDepth` |
 | `color_info_topic` | `/head_camera/d435/color/camera_info` |
 | `depth_info_topic` | `/head_camera/d435/depth/camera_info` |
 | `depth_scale` | `0.0`（起動不可）。確認済みの深度整数１単位あたりの m を指定 |

@@ -14,7 +14,12 @@ def evaluate(vertices, triangles, table, radius, resolution=100, height_toleranc
         v=((c[1]-a[1])*(xx-c[0])+(a[0]-c[0])*(yy-c[1]))/det
         w=1-u-v; z=u*p[0,2]+v*p[1,2]+w*p[2,2]
         covered |= (u>=0)&(v>=0)&(w>=0)&(z>=height-radius-.005)&(z<=height+height_tolerance)
+    if 'front_width' in table and 'rear_width' in table:
+        half=(table['front_width']+(xx-(tx-depth/2))/depth*(table['rear_width']-table['front_width']))/2
+        mask=np.abs(yy-ty)<=half
+        coverage=float(np.count_nonzero(covered & mask)/np.count_nonzero(mask))
+    else: coverage=float(covered.mean())
     center=np.mean(vertices,axis=0)
-    return {'coverage_fraction':float(covered.mean()),'center_offset_xy_m':[float(center[0]-tx),float(center[1]-ty)],
+    return {'coverage_fraction':coverage,'center_offset_xy_m':[float(center[0]-tx),float(center[1]-ty)],
             'min_vertex_z_m':float(np.min(vertices[:,2])),'coverage_grid_resolution':resolution,
             'coverage_height_tolerance_m':height_tolerance}

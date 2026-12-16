@@ -21,7 +21,8 @@ from cv_bridge import CvBridge
 from PIL import Image as PILImage
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
-from sensor_msgs.msg import Image
+from sensor_msgs.msg import CompressedImage, Image
+from perception.camera_images import decode_bgr
 
 from transformers import (
     AutoProcessor,
@@ -34,7 +35,7 @@ from sam2.sam2_image_predictor import SAM2ImagePredictor
 # Settings
 # ==============================
 
-IMAGE_TOPIC = "/camera/camera/color/image_raw"
+IMAGE_TOPIC = "/camera/camera/color/image_raw/compressed"
 
 DINO_MODEL = "IDEA-Research/grounding-dino-tiny"
 SAM_MODEL = "facebook/sam2.1-hiera-tiny"
@@ -131,7 +132,7 @@ class GroundedSAM2Node(Node):
         # ------------------------------
 
         self.subscription = self.create_subscription(
-            Image,
+            CompressedImage,
             IMAGE_TOPIC,
             self.image_callback,
             qos_profile_sensor_data,
@@ -158,13 +159,14 @@ class GroundedSAM2Node(Node):
 
     def image_callback(self, msg):
 
-        frame = self.bridge.imgmsg_to_cv2(
-            msg,
-            desired_encoding="bgr8",
-        )
+        try:
+            frame = decode_bgr(msg, self.bridge)
+        except (ValueError, cv2.error) as exc:
+            self.get_logger().warn(f"RGB decode: {exc}", throttle_duration_sec=5)
+            return
 
         self.frame_queue.put(
-            (frame.copy(), msg.header)
+            (frame, msg.header)
         )
 
     # ==============================
