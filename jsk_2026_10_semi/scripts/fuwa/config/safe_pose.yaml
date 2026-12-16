@@ -1,0 +1,40 @@
+# Safe pose ("安全姿勢0") copied verbatim from the reference repository
+# Nyomonyomo6543/jsk_demos, branch jsk_2026_10_semi,
+# scripts/wada/refactoring/module/config.py: ArmRobotConfig.alltarget[0].
+# Taught manually on the robot there; not re-checked for this cloth setup.
+positions:
+  waist_yaw_joint: 0.00
+  waist_roll_joint: 0.00
+  waist_pitch_joint: -0.00
+  left_shoulder_pitch_joint: 0.15
+  left_shoulder_roll_joint: 0.42
+  left_shoulder_yaw_joint: -0.49
+  left_elbow_joint: 1.14
+  left_wrist_roll_joint: -0.54
+  left_wrist_pitch_joint: 0.11
+  left_wrist_yaw_joint: -0.21
+  right_shoulder_pitch_joint: 0.14
+  right_shoulder_roll_joint: -0.24
+  right_shoulder_yaw_joint: -0.37
+  right_elbow_joint: 1.25
+  right_wrist_roll_joint: -0.37
+  right_wrist_pitch_joint: 0.14
+  right_wrist_yaw_joint: 0.36
+# Reference: two-point trajectory (current at 0.1 s, target at 3.0 s).
+# Here 3.0 s is the minimum; larger moves are slowed to max_joint_speed_rad_s.
+min_duration_s: 3.0
+max_joint_speed_rad_s: 0.5
+controllers:
+  hardware: gear_sonic_controller
+  simulation: upper_body_controller
+# Reference HandController: both hands closed in 0.5 s before the arms move.
+hands:
+  close_first: true
+  positions: [0.3, 0.6, 1.7, 1.7, 1.7, 1.7]
+  duration_s: 0.5
+  right_action: /right_hand_controller/follow_joint_trajectory
+  left_action: /left_hand_controller/follow_joint_trajectory
+# Joint-space path check against the MoveIt Planning Scene (if available).
+path_check_step_rad: 0.05
+# Accepted joint error after execution (hardware: report only, GEAR Sonic tracks wrists).
+final_joint_tolerance_rad: 0.05

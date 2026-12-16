@@ -28,7 +28,7 @@ def decode_depth(msg, bridge):
     if isinstance(msg, Image):
         if msg.encoding not in ('16UC1', '32FC1'):
             raise ValueError(f'Unsupported depth encoding: {msg.encoding}')
-        return msg.encoding, bridge.imgmsg_to_cv2(msg, 'passthrough')
+        return msg.encoding, bridge.imgmsg_to_cv2(msg, 'passthrough').copy()
 
     encoding, _, transport = msg.format.partition(';')
     transport = transport.strip()
