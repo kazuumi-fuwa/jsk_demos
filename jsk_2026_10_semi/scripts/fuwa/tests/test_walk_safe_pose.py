@@ -32,6 +32,41 @@ def test_walk_plan_rejects(distance, speed, limit):
         walk_plan(distance, speed, limit)
 
 
+def test_correction_distance():
+    from g1_measured_spread import correction_distance
+    assert correction_distance('0.43', 0.39) == pytest.approx(0.04)
+    assert correction_distance('0.86 0.01', 0.80) == pytest.approx(0.06)
+    assert correction_distance('', 0.39) is None
+    assert correction_distance('abc', 0.39) is None
+    assert correction_distance('1.5', 0.39) is None  # typo: never walk 1.1 m
+
+
+def test_base_walk_config_and_walk_back_fit_one_command():
+    opt = yaml.safe_load((ROOT / 'config/spread_walk.yaml').read_text())
+    b = opt['base_walk']
+    assert b['speed_m_s'] <= b['max_speed_m_s'] <= 0.2
+    spread_near = opt['initial_near_m'] - sum(s.get('advance_m', 0) for s in opt['sequence'])
+    back = opt['return']['walk_back']['back_to_m'] + opt['return']['walk_back']['stop_window_m'][1]
+    vx, seconds = walk_plan(spread_near - back, b['speed_m_s'], b['max_speed_m_s'])
+    assert vx < 0 and seconds < 10
+
+
+def test_load_walk_rejects_fast_base_walk(tmp_path):
+    import os
+    from g1_measured_spread import load_walk
+    opt = yaml.safe_load((ROOT / 'config/spread_walk.yaml').read_text())
+    opt['base_walk']['speed_m_s'] = 0.5
+    path = tmp_path / 'walk.yaml'
+    path.write_text(yaml.safe_dump(opt))
+    cwd = os.getcwd()
+    os.chdir(ROOT)
+    try:
+        with pytest.raises(ValueError):
+            load_walk('config/spread_measured.yaml', str(path), 0.96, None, 0., None, None)
+    finally:
+        os.chdir(cwd)
+
+
 @pytest.mark.skipif(not URDF.is_file(), reason='hardware URDF snapshot not available')
 def test_reference_safe_pose_within_urdf_limits():
     cfg = load_safe_pose(SAFE, URDF)

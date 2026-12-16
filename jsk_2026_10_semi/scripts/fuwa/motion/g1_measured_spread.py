@@ -272,6 +272,17 @@ def parse_table_input(text, nominal, y, yaw, allow_default, window):
     return near, y, yaw
 
 
+def correction_distance(text, nominal):
+    """Measured-minus-nominal distance from an operator entry, or None if not a plausible number."""
+    try:
+        value = float(text.split()[0])
+    except (ValueError, IndexError):
+        return None
+    if not math.isfinite(value) or abs(value - nominal) > .30:
+        return None
+    return round(value - nominal, 4)
+
+
 class WalkSession:
     """One ROS session: plan, review, execute and check stationary arm stages."""
 
@@ -437,6 +448,18 @@ class WalkSession:
             self.valid(state)
         print(f'Walk sweep {start:.3f} -> {end:.3f} m: {count} samples valid', flush=True)
 
+    def script_walk(self, label, distance):
+        """Confirmed open-loop /cmd_vel walk (g1_base_walk). Hardware needs a GEAR Sonic subscriber."""
+        from g1_base_walk import BaseWalker
+        b = self.opt['base_walk']
+        if not hasattr(self, 'walker'):
+            self.walker = BaseWalker(self.node, b.get('topic', '/cmd_vel'))
+        if not self.node.confirm(f'WALK {label} {distance:.3f} m'):
+            raise RuntimeError(f'Walk {label} cancelled')
+        self.walker.walk(distance, b['speed_m_s'], b['max_speed_m_s'],
+                         require_subscriber=self.execute == 'hardware', settle_s=b['settle_s'])
+        self.record(name=label, commanded_walk_m=distance, speed_m_s=b['speed_m_s'])
+
     def walk(self, step, state, waist, nominal_input=False, nominal=None):
         from g1_spread_cloth import PELVIS
         node, cfg, c = self.node, self.cfg, self.check
@@ -448,9 +471,18 @@ class WalkSession:
         y, yaw = t['table_center_y_m'], t.get('yaw_rad', 0.)
         before = node.fk(state)
         pelvis = joint_values(state)[PELVIS]
-        self.sweep(state, near, nominal + window[0])  # up to the closest allowed stop
+        forward = near > nominal
+        # Whole-body sweep up to the stop nearest to (forward) or farthest from (backward) the table.
+        self.sweep(state, near, nominal + (window[0] if forward else window[1]))
         hardware_walk = self.execute == 'hardware'
-        if self.execute:
+        script_walk = self.execute and self.cfg.get('sequence', {}).get('walk') == 'script'
+        if script_walk:
+            print(f'=== WALK {step["name"]} by script: {abs(near - nominal):.3f} m '
+                  f'{"forward" if forward else "BACKWARD"} on /cmd_vel (open loop) until the near edge is '
+                  f'{nominal:.3f} m ahead of the pelvis (allowed {nominal+window[0]:.3f}..'
+                  f'{nominal+window[1]:.3f} m). ===', flush=True)
+            self.script_walk(step['name'], near - nominal)
+        elif self.execute:
             print(f'=== WALK {step["name"]}: {"advance" if near > nominal else "walk BACKWARD"} about '
                   f'{abs(near - nominal):.3f} m with GEAR Sonic /cmd_vel '
                   f'(separate terminal) until the near edge is {nominal:.3f} m ahead of the pelvis '
@@ -470,6 +502,10 @@ class WalkSession:
                 if nominal_input:
                     raise
                 print('Rejected:', exc, flush=True)
+                correction = correction_distance(text, nominal)
+                if script_walk and correction is not None:
+                    # Outside the window: walk the remaining difference, then measure again.
+                    self.script_walk(step['name'] + ' CORRECTION', correction)
         self.set_table(near_new, y_new, yaw_new)
         node.scene_before = node.scene_snapshot()
         if self.execute:
@@ -646,6 +682,13 @@ def load_walk(config, walk, near, y, yaw, mode, execute, controllers=None, fixed
         rotate_xyzw([0.,0.,0.,1.], opt['offsets'][side])
     finite_number(opt['finish_s'], 'finish_s', True)
     execution_check(opt)
+    b = opt.get('base_walk')
+    if not isinstance(b, dict):
+        raise ValueError('Walk config requires base_walk (speed_m_s, max_speed_m_s, settle_s)')
+    from g1_base_walk import walk_plan
+    walk_plan(0.1, finite_number(b.get('speed_m_s'), 'base_walk.speed_m_s', True),
+              finite_number(b.get('max_speed_m_s'), 'base_walk.max_speed_m_s', True))
+    finite_number(b.get('settle_s'), 'base_walk.settle_s', True)
     cfg['required_objects'].extend([cfg['measured_table']['id'], 'spread_assumed_legs'])
     if fixed_pelvis:
         cfg['planning']['group'] = FIXED_GROUP
