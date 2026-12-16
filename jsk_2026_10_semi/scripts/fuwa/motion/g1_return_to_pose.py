@@ -113,6 +113,8 @@ def main():
     args = parse_args(remove_ros_args(args=sys.argv)[1:])
     with open(args.input, encoding='utf-8') as f:
         pose = validate_pose(json.load(f))
+    if pose['group'] not in GROUPS:
+        raise ValueError('Use g1_return_bimanual.py for both arms and waist')
     if args.group and args.group != pose['group']:
         raise ValueError('Requested group does not match saved group')
     groups = ('right_arm', 'left_arm') if pose['group'] == 'both_arms' else (pose['group'],)

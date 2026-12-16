@@ -1,0 +1,5 @@
+{
+  "group": "both_arms_with_waist_fixed_pelvis",
+  "execute_mock": true,
+  "mock_cloth_removed": true
+}

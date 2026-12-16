@@ -1,0 +1,80 @@
+# PLAN ONLY. All wrist orientations, offsets, distance and workspace are provisional.
+source:
+  waypoint_file: simulation/config/near_edge_candidate.yaml
+  cloth_config_file: simulation/config/cloth_simulation.yaml
+  old_table_depth_m: 0.40
+  old_table_height_m: 0.75
+  old_cloth_width_m: 0.60
+  old_cloth_length_m: 0.50
+  initial_grasp_x_m: -0.73
+  initial_grasp_height_m: 1.10
+  old_grasp_y_m: 0.30
+measured:
+  table_height_m: 0.70
+  table_front_width_m: 0.60
+  table_rear_width_m: 0.70
+  table_depth_m: 0.50
+  table_thickness_m: 0.03  # assumed; measure before planning
+  cloth_width_m: 0.56
+  cloth_length_m: 0.56
+  grasp_spacing_m: 0.56  # distance between grasp points; must not exceed cloth width
+  pelvis_height_m: 0.80  # approximate; measure before planning
+  near_edge_distance_m: 0.30  # illustrative; measure before planning
+  table_center_y_m: 0.0  # assumed aligned with pelvis
+hands:
+  left:
+    wrist_to_grasp_m: [0.0, 0.0, 0.0]  # wrist frame, UNCALIBRATED
+    wrist_orientation_xyzw: [0.0, 0.0, 0.0, 1.0]  # pelvis frame, UNCALIBRATED
+  right:
+    wrist_to_grasp_m: [0.0, 0.0, 0.0]  # wrist frame, UNCALIBRATED
+    wrist_orientation_xyzw: [0.0, 0.0, 0.0, 1.0]  # pelvis frame, UNCALIBRATED
+motion:
+  lift_extra_m: 0.03  # added to the original initial and approach heights
+  # Shared XYZ displacement in pelvis frame [m], added after measured conversion.
+  stage_offset_m:
+    lift: [0.0, 0.0, 0.0]
+    approach: [0.0, 0.0, 0.0]
+    lower: [0.0, 0.0, 0.0]
+    forward: [0.0, 0.0, 0.0]
+    spread: [0.0, 0.0, 0.0]
+  # Optional per-hand adjustments in the same pelvis frame [m].
+  stage_side_offset_m:
+    lift: {left: [0.0, 0.0, 0.0], right: [0.0, 0.0, 0.0]}
+    approach: {left: [0.0, 0.0, 0.0], right: [0.0, 0.0, 0.0]}
+    lower: {left: [0.0, 0.0, 0.0], right: [0.0, 0.0, 0.0]}
+    forward: {left: [0.0, 0.0, 0.0], right: [0.0, 0.0, 0.0]}
+    spread: {left: [0.0, 0.0, 0.0], right: [0.0, 0.0, 0.0]}
+planning:
+  group: both_arms_with_waist
+  left_tip_link: left_wrist_yaw_link
+  right_tip_link: right_wrist_yaw_link
+  velocity_scale: 0.05
+  acceleration_scale: 0.05
+  timeout: 30.0
+  position_tolerance: 0.01
+  orientation_tolerance: 0.10
+  waist_tolerance: 0.001
+  waist_limits:
+    waist_yaw_joint: [-0.20, 0.20]
+    waist_roll_joint: [-0.10, 0.10]
+    waist_pitch_joint: [-0.10, 0.20]
+  pelvis_height:
+    mode: fixed_required
+    tolerance: 0.000001
+  joint_limits_urdf: ~/g1_hardware_data/hardware_snapshot/g1.urdf
+  require_complete_robot_state: true
+workspace:
+  min: [-0.50, -0.60, -0.30]  # illustrative bounds, not safety-certified
+  max: [1.00, 0.60, 0.80]
+required_objects: [floor]  # must already be present in MoveIt Planning Scene
+table_collision_id: measured_spread_table
+hand_distance:
+  min_distance: 0.10
+  max_distance: 0.80
+  max_height_difference: 0.10
+
+# FK samples are checked against each straight segment of the transformed grasp path.
+path_check:
+  max_deviation_m: 0.03
+  max_joint_step_rad: 0.05
+  max_subdivisions: 3

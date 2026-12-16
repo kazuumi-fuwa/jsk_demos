@@ -12,6 +12,7 @@ The English documentation below describes the source-inspected implementation as
 Unitree G1によるテーブルクロスの認識・把持・展開を目的としたROS 2プロジェクト。
 
 机上の布の検出から計画確認までの手順は [TABLETOP_REACH.md](TABLETOP_REACH.md) を参照。
+歩行を含むテーブルクロス展開実験の手順は [SPREAD_EXPERIMENT.md](SPREAD_EXPERIMENT.md) を参照。
 
 ## 開発環境
 
@@ -190,3 +191,50 @@ python3 motion/g1_spread_cloth.py --config /tmp/spread_lab.yaml --stage pull
 左右の手首目標を１つの `both_arms_with_waist` の制約として要求し、両腕の同一時間軸の関節軌道を計画する。腰は開始姿勢に拘束し、出力の全点で変化を検査する。ただし腰関節が軌道に含まれる場合があり、完全固定ではなく設定許容差以内である。手首間距離・高さ・作業範囲は**設定目標のみ**を検査する。経路中の FK、左右の手先速度や同期、布の張力・変形、机との布の接触、バランスは保証しない。MoveIt の衝突判定は登録済み剛体モデルと Planning Scene に依存し、布の展開成功を意味しない。両腕グループ専用の IK 設定は確認できず、実際に計画できるか未検証。Cartesian Path による両手同時計画も未検証。
 
 研究室で測定・設定するもの：机・床・周辺物体の形状と pelvis に対する位置、布の寸法、把持点と手首・指先の関係、開始姿勢、各段階の左右手首の位置と向き、作業範囲、許容する手首間隔・高さ差、衝突物 ID、速度・加速度・姿勢許容差。実機前にはモデルと TF・衝突設定・実機のバランス・コントローラ・緊急停止を確認し、布の物理挙動と全経路を別途検証する。計画は実行機能を備えていない。
+
+## 実測環境向けの布展開・腕腰復帰の計画
+
+`motion/g1_measured_spread.py` は布単体の `near_edge_candidate.yaml` を実測机・布の寸法へ変換し、両手首の目標を `both_arms_with_waist` で計画する。ハンドは布の隣接角に固定済みと仮定する。既定では計画専用。明示的に `--execute hardware --controllers ...` を指定した場合は、表示・確認・再検証後にMoveItの標準実行アクションへ各区間を送る。ハンド操作は行わない。
+
+[config/spread_measured.yaml](config/spread_measured.yaml) は計画の出発点であり、距離0.30 m、机厚0.03 m、左右の手首姿勢 `[0,0,0,1]`、手首から布把持点へのオフセット `[0,0,0]` は**未較正の仮値**。pelvis高さ0.80 mも概数。机は左右対称台形、pelvisの+Xが机の奥、+Yが左、机とpelvisの軸は平行と仮定する。研究室で距離、机厚・左右位置、軸の向き、左右の布固定点から手首までの変換と両手首姿勢を確認してから設定する。傾いた机やpelvisのyawがある場合、この平行仮定は使えない。`workspace` と `hand_distance` も例示であり安全な作業範囲を保証しない。
+
+`wrist_to_grasp_m` は**手首リンク座標系での手首原点から布把持点へのベクトル**、`wrist_orientation_xyzw` はpelvis基準の手首quaternion。変換は `手首位置 = 布把持点 − R(手首姿勢) × wrist_to_grasp`。`motion.lift_extra_m`、`stage_offset_m`、`stage_side_offset_m` で共通・左右別の移動量を変更できる。姿勢は左右それぞれ全段階で一定。元の旧机手前端を基準に、手前側のXを布長比、机上側のXを机奥行比、Yを `measured.grasp_spacing_m` の半分ずつ机中心の左右に配置し、Zに天板高さ差を加えてからpelvis座標へ変換する。把持点間隔は布幅以下に設定する。元の布設定のハッシュと軌道の組み合わせも検証する。
+
+例示設定での布把持点・手首位置は次のとおり。左右Yは ±0.28 m、姿勢は左右とも仮の `[0,0,0,1]`。単位はm、pelvis座標。把持点と手首は仮のオフセットがゼロのため一致する。
+
+| 段階 | X | Z | 意味 |
+|---|---:|---:|---|
+| `lift` | -0.2936 | 0.28 | 元の初期把持点から仮に3 cm上げる |
+| `approach` | 0.2888 | 0.28 | 元の手前接近点へ移動 |
+| `lower` | 0.2888 | 0.05 | 元の下降点 |
+| `forward` | 0.7375 | 0.05 | 元の前方移動点 |
+| `spread` | 0.8125 | 0.05 | 元の解放直前点。解放はしない |
+
+各段階は MoveIt の `/compute_fk` を用いて両把持点を関節軌道上でサンプリングし、変換後の目標区間との距離を `path_check` の許容値と比較する。逸脱時は中間目標を追加して再計画し、分割上限を超えれば停止する。これはサンプル間の連続経路や布の物理挙動を保証しない。開始時には把持点が元軌道の初期点付近にある必要がある。
+
+特に初期Xはpelvisより後方、終点Xは0.81 mと大きく、実機で到達可能とは確認していない。旧軌道の元の被覆率は布のみ・旧寸法の評価であり、これらの手首目標がG1で成立する根拠にはならない。
+
+```bash
+# fuwa ディレクトリから。計画前にコピーを編集し、まずROS非接続で目標を確認
+cp -n config/spread_measured.yaml /tmp/spread_lab_measured.yaml
+python3 motion/g1_measured_spread.py --config /tmp/spread_lab_measured.yaml --dry-run
+
+# 以下は研究室でMoveIt・RViz・実測したPlanning Sceneを準備後に実行するPLAN ONLY
+source tools/setup_environment.bash hardware ~/ros/colcon_ws/install/setup.bash
+# 初期姿勢を1回の新鮮なJointStateから保存。上書きしない
+python3 tools/save_joint_pose.py --group both_arms_with_waist --output g1_initial_arms_waist.json
+# 1段階だけ計画（ほかに approach、lower、forward、spread）
+python3 motion/g1_measured_spread.py --config /tmp/spread_lab_measured.yaml --stage lift
+# 全段階を、前段階の計画終点から連鎖して計画
+python3 motion/g1_measured_spread.py --config /tmp/spread_lab_measured.yaml
+# 保存した両腕・腰への復帰も計画のみ
+python3 motion/g1_return_bimanual.py --config /tmp/spread_lab_measured.yaml --input g1_initial_arms_waist.json
+```
+
+計画時はスナップショットURDF上の独立42関節（脚・指・腕・腰・仮想高さを含む）について、Planning Sceneと新鮮な `/joint_states` がそろい一致することを要求する。仮想 `pelvis_height_joint` は現在値から1 µm以内に拘束し、計画された全軌道点でも検査する。腰Yaw・Roll・Pitchは設定の絶対角度範囲とURDF制限を満たす必要がある。URDFパスは実際のロボット構成と一致するファイルへ設定する。仮想高さがモデルや関節状態にない場合、この設定では計画を拒否する。
+
+机の台形天板は各MoveGroup要求のPlanning Scene差分に衝突メッシュとして追加する。グローバルなPlanning Sceneには永続登録しない。床など `required_objects` は事前に実際のPlanning Sceneに登録し、周囲と机脚・取付物も別途追加する。机の同じIDが既に存在する場合は衝突形状の取り違えを避けて停止する。RVizを先に起動し、MotionPlanningのPlanned Pathに `/display_planned_path`、Marker表示に `/measured_spread_table_marker` を設定する。Markerは要求内の机と同じ形状の表示で、Planning Sceneの永続オブジェクトではない。表示された始点、両手、腰、机、周囲と全経路を確認する。`--stage` は常に現在状態から計画し、全段階の連鎖は各段階の**予測終点**を使うため実際の動作を意味しない。計画失敗時は後続段階を中止する。
+
+実行する場合は `--execute hardware --controllers gear_sonic_controller` を展開または復帰コマンドに追加する。各区間をRVizで確認し、表示される確認文字列を入力する。復帰時には先に `CLOTH REMOVED` を入力して布の取り外しを確認する。実行前に、MoveIt simple controller managerの登録と全軌道関節の対応、Planning Sceneの変化、全関節の新鮮な状態と軌道開始姿勢を再確認する。仮想 `pelvis_height_joint` を含む関節が登録したコントローラの対応一覧にない場合は送信せず停止する。これはMoveItの他のコントローラ管理方式の対応確認には使えない。軌道上の各点、速度、加速度、時間を維持する。計画や実行に失敗した場合は残りの区間へ進まない。
+
+取得したMoveIt設定には `both_arms_with_waist` の専用IKプラグイン設定が見当たらず、実機側で同時姿勢目標を解けるか未確認。MoveItのモデル、同グループのIK設定、腕・腰と仮想高さの配信、時計同期、コントローラ、実測TF、障害物、布を固定したハンドの形状・干渉を研究室で確認する。布の変形・張力、同期した把持点間距離、ロボットの支持やバランスは計画だけでは保証しない。

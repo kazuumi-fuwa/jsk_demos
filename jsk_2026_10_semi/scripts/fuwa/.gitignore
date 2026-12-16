@@ -28,3 +28,5 @@ calibration_*.local.yaml
 *.tmp
 *.bak
 .DS_Store
+# Per-run experiment logs (g1_spread_sequence.py)
+results/sequence_runs/

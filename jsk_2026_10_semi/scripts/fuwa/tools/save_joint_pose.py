@@ -8,7 +8,7 @@ import sys
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'motion'))
-from joint_pose import GROUPS, validate_pose
+from joint_pose import POSE_GROUPS, validate_pose
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
@@ -18,7 +18,7 @@ from sensor_msgs.msg import JointState
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', required=True)
-    parser.add_argument('--group', choices=GROUPS, default='right_arm')
+    parser.add_argument('--group', choices=POSE_GROUPS, default='right_arm')
     parser.add_argument('--joint-states-topic', default='/joint_states')
     parser.add_argument('--timeout', type=float, default=10.0)
     args = parser.parse_args()
@@ -40,14 +40,14 @@ def main():
             diagnostic['time'] += 1
             return
         joints = dict(zip(msg.name, msg.position))
-        missing = sorted(set(GROUPS[args.group]) - joints.keys())
+        missing = sorted(set(POSE_GROUPS[args.group]) - joints.keys())
         if missing:
             diagnostic['missing'] += 1
             diagnostic['missing_names'] = missing
             return
         data = {'version': 1, 'group': args.group,
                 'stamp': {'sec': msg.header.stamp.sec, 'nanosec': msg.header.stamp.nanosec},
-                'positions': {name: joints[name] for name in GROUPS[args.group]}}
+                'positions': {name: joints[name] for name in POSE_GROUPS[args.group]}}
         try:
             result.append(validate_pose(data))
         except ValueError:

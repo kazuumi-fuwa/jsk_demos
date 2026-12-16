@@ -1,0 +1,47 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+Visualization Manager:
+  Class: ""
+  Enabled: true
+  Global Options:
+    Background Color: 39; 48; 61
+    Fixed Frame: world
+    Frame Rate: 30
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Enabled: true
+      Name: Floor
+      Cell Size: 0.25
+      Plane Cell Count: 16
+      Alpha: 0.35
+    - Class: rviz_default_plugins/RobotModel
+      Name: G1 replay
+      Enabled: true
+      Description Source: Topic
+      Description Topic:
+        Value: /fuwa_replay/robot_description
+        Durability Policy: Transient Local
+        Reliability Policy: Reliable
+        Depth: 1
+      TF Prefix: fuwa_replay
+    - Class: rviz_default_plugins/MarkerArray
+      Enabled: true
+      Name: Table and attachment points
+      Topic:
+        Value: /fuwa_replay/markers
+        Depth: 5
+  Tools:
+    - Class: rviz_default_plugins/Interact
+    - Class: rviz_default_plugins/MoveCamera
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 2.45
+      Focal Point: {X: 0.79, Y: 0, Z: 0.78}
+      Pitch: 0.33
+      Yaw: 5.16
+      Target Frame: <Fixed Frame>
+Window Geometry:
+  Width: 1250
+  Height: 790

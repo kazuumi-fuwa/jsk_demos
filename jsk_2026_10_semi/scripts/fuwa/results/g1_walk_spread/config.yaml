@@ -1,0 +1,58 @@
+base: config/spread_measured.yaml
+initial_near_m: 0.96
+spacing_m: 0.54
+offsets:
+  left:
+  - 0.245
+  - 0.0
+  - 0.0
+  right:
+  - 0.245
+  - 0.0
+  - 0.0
+leg_width_m: 0.04
+leg_inset_m: 0.055
+walk_sample_m: 0.01
+display_walk_speed_m_s: 0.1
+finish_s: 2.0
+time_stretch: 6.0
+sequence:
+- name: PREPARE
+  target:
+  - 0.38
+  - 0.96
+  - 0.0
+- name: LIFT
+  target:
+  - 0.38
+  - 1.09
+  - 0.0
+- name: APPROACH
+  advance_m: 0.57
+- name: LOWER
+  target:
+  - 0.38
+  - 0.86
+  - 0.0
+- name: DRAW
+  advance_m: 0.28
+- name: SPREAD_1
+  target:
+  - 0.46
+  - 0.86
+  - 0.06
+- name: SPREAD_2
+  target:
+  - 0.54
+  - 0.86
+  - 0.13
+- name: SPREAD_3
+  target:
+  - 0.59
+  - 0.86
+  - 0.17
+- name: SPREAD
+  target:
+  - 0.61
+  - 0.86
+  - 0.195

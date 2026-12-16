@@ -1,0 +1,44 @@
+# Isolated mock scene. Distances in metres, waist pitch in radians.
+base: config/spread_measured.yaml
+initial_near_m: 0.96
+spacing_m: 0.54
+# Approximate open middle pad, NOT calibrated.
+offsets:
+  left: [0.245, 0.0, 0.0]
+  right: [0.245, 0.0, 0.0]
+leg_width_m: 0.04
+leg_inset_m: 0.055
+walk_sample_m: 0.01
+display_walk_speed_m_s: 0.10
+finish_s: 2.0
+time_stretch: 6.0
+# Re-plan a stage whose path fails a check (OMPL is random). Never re-executes.
+planning_attempts: 3
+# Acceptance after each executed stage / walk. Simulation keeps the strict
+# joint (0.03 rad) and planning.position_tolerance check. Hardware (GEAR Sonic
+# reproduces wrist poses, not joint angles) checks FK of the measured joints.
+# Hardware values are provisional; tune on the robot without cloth first.
+execution_check:
+  position_tolerance_m: 0.02      # grasp point vs planned endpoint
+  orientation_tolerance_rad: 0.15 # wrist orientation vs planned endpoint
+  settle_timeout_s: 3.0           # extra wait for the policy to converge
+  walk_hold_tolerance_m: 0.04     # grasp drift relative to pelvis while walking
+# Arm targets [pelvis X, height above floor, waist pitch].
+# Walk steps: the operator walks until the near edge is at the planned distance
+# (initial_near_m minus the advances). stop_window_m = allowed measured-minus-
+# planned offset [m]; negative = closer to the table. PROVISIONAL, from single
+# OMPL plan-only runs on the mock table (2026-12-16), not exhaustive; re-check
+# on the robot. Outside the window the script asks to re-walk and re-measure.
+#   APPROACH: 0.39 and 0.40 passed; sweep valid down to 0.36.
+#   DRAW: 0.100/0.110/0.115 passed; 0.120/0.125 SPREAD unreachable;
+#         sweep valid down to 0.08 (0.06 hits the hips).
+sequence:
+  - {name: PREPARE, target: [0.38, 0.96, 0.0]}
+  - {name: LIFT, target: [0.38, 1.09, 0.0]}
+  - {name: APPROACH, advance_m: 0.57, stop_window_m: [-0.03, 0.01]}
+  - {name: LOWER, target: [0.38, 0.86, 0.0]}
+  - {name: DRAW, advance_m: 0.28, stop_window_m: [-0.03, 0.005]}
+  - {name: SPREAD_1, target: [0.46, 0.86, 0.06]}
+  - {name: SPREAD_2, target: [0.54, 0.86, 0.13]}
+  - {name: SPREAD_3, target: [0.59, 0.86, 0.17]}
+  - {name: SPREAD, target: [0.61, 0.86, 0.195]}

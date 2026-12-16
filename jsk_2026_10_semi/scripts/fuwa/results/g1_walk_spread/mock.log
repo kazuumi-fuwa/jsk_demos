@@ -1,0 +1,62 @@
+[WARN] [1797399903.568437826] [rcl]: ROS_LOCALHOST_ONLY is deprecated but still honored if it is enabled. Use ROS_AUTOMATIC_DISCOVERY_RANGE and ROS_STATIC_PEERS instead.
+[WARN] [1797399903.568504614] [rcl]: 'localhost_only' is enabled, 'automatic_discovery_range' and 'static_peers' will be ignored.
+START 0.96 [0.4447742799775093, 0.14861476461633671, 0.09521936924035093] {}
+[INFO] [1797399906.002968747] [g1_spread_cloth]: Planning PREPARE (PLAN ONLY)
+[INFO] [1797399906.108350472] [g1_spread_cloth]: PREPARE: published 1 chained stages; inspect RViz
+MoveIt reported trajectory completion. This does not verify contact or grasp.
+PREPARE 0.96 [0.3799916037444325, 0.26999329666779226, 0.15953864969511608] {'index': 0, 'samples': 10, 'max_deviation_m': 0.011604779493516045, 'spacing_m': [0.2972195292326734, 0.5402277767021846], 'duration_s': 2.891055312, 'mock_end_error_rad': 8.750207712571179e-06}
+[INFO] [1797399909.322610102] [g1_spread_cloth]: Planning LIFT (PLAN ONLY)
+[INFO] [1797399909.445778552] [g1_spread_cloth]: LIFT: published 1 chained stages; inspect RViz
+MoveIt reported trajectory completion. This does not verify contact or grasp.
+LIFT 0.96 [0.379866948080937, 0.27029662058159765, 0.29013466882729516] {'index': 1, 'samples': 8, 'max_deviation_m': 0.00884355373024177, 'spacing_m': [0.5401408138422342, 0.5559060831682825], 'duration_s': 2.662139196, 'mock_end_error_rad': 0.0}
+APPROACH 0.39 [0.379866948080937, 0.27029662058159765, 0.29013466882729516] {'advance_m': 0.57, 'samples': 57, 'duration_s': 5.699999999999999}
+[INFO] [1797399912.554413260] [g1_spread_cloth]: Planning LOWER (PLAN ONLY)
+[INFO] [1797399912.642665588] [g1_spread_cloth]: LOWER: published 1 chained stages; inspect RViz
+MoveIt reported trajectory completion. This does not verify contact or grasp.
+LOWER 0.39 [0.3797471392331303, 0.27036115637024954, 0.05987192871250467] {'index': 2, 'samples': 11, 'max_deviation_m': 0.016307001529070584, 'spacing_m': [0.5401408138422342, 0.5540684265372734], 'duration_s': 3.214786092, 'mock_end_error_rad': 0.0}
+DRAW 0.10999999999999999 [0.3797471392331303, 0.27036115637024954, 0.05987192871250467] {'advance_m': 0.28, 'samples': 29, 'duration_s': 2.8000000000000003}
+[INFO] [1797399916.279717371] [g1_spread_cloth]: Planning SPREAD_1 (PLAN ONLY)
+[INFO] [1797399916.390821153] [g1_spread_cloth]: SPREAD_1: published 1 chained stages; inspect RViz
+MoveIt reported trajectory completion. This does not verify contact or grasp.
+SPREAD_1 0.10999999999999999 [0.4597255563172282, 0.2702791653129864, 0.05969266367278026] {'index': 3, 'samples': 11, 'max_deviation_m': 0.002772073150793962, 'spacing_m': [0.5404011262263206, 0.543704168413153], 'duration_s': 3.275246484, 'mock_end_error_rad': 0.0}
+[INFO] [1797399920.012515539] [g1_spread_cloth]: Planning SPREAD_2 (PLAN ONLY)
+[INFO] [1797399920.146772927] [g1_spread_cloth]: SPREAD_2: published 1 chained stages; inspect RViz
+MoveIt reported trajectory completion. This does not verify contact or grasp.
+SPREAD_2 0.10999999999999999 [0.5400966965400662, 0.26960043891463725, 0.05954455667080311] {'index': 4, 'samples': 13, 'max_deviation_m': 0.0028757189709279155, 'spacing_m': [0.5399794318830016, 0.5433549939250607], 'duration_s': 3.434880876, 'mock_end_error_rad': 1.7240407996776952e-06}
+[INFO] [1797399923.921083420] [g1_spread_cloth]: Planning SPREAD_3 (PLAN ONLY)
+[INFO] [1797399924.054238157] [g1_spread_cloth]: SPREAD_3: published 1 chained stages; inspect RViz
+MoveIt reported trajectory completion. This does not verify contact or grasp.
+SPREAD_3 0.10999999999999999 [0.5899737136751229, 0.2695131580066355, 0.05970108759568028] {'index': 5, 'samples': 13, 'max_deviation_m': 0.00229955901335103, 'spacing_m': [0.5399794318830016, 0.5430985413501528], 'duration_s': 3.421174884, 'mock_end_error_rad': 0.0}
+[INFO] [1797399927.813490712] [g1_spread_cloth]: Planning SPREAD (PLAN ONLY)
+[INFO] [1797399927.921062835] [g1_spread_cloth]: SPREAD: published 1 chained stages; inspect RViz
+MoveIt reported trajectory completion. This does not verify contact or grasp.
+SPREAD 0.10999999999999999 [0.6099892015878713, 0.2699981049890154, 0.060599725384702804] {'index': 6, 'samples': 10, 'max_deviation_m': 0.0008055871980690573, 'spacing_m': [0.5401978686084672, 0.5416598387226944], 'duration_s': 2.759347044, 'mock_end_error_rad': 0.0}
+FINISH 0.10999999999999999 [0.6099892015878713, 0.2699981049890154, 0.060599725384702804] {'duration_s': 2.0}
+[INFO] [1797399932.945998352] [g1_spread_cloth]: Planning RETURN_1 (PLAN ONLY)
+[INFO] [1797399933.257189814] [g1_spread_cloth]: RETURN_1: published 1 chained stages; inspect RViz
+MoveIt reported trajectory completion. This does not verify contact or grasp.
+RETURN_1 0.10999999999999999 [0.5904498871747901, 0.26851894938657606, 0.059717052306707805] {'index': 7, 'samples': 10, 'max_deviation_m': 0.0011622597616568304, 'spacing_m': [0.5401978686084672, 0.5415946532850298], 'duration_s': 2.762793414, 'mock_end_error_rad': 0.0}
+[INFO] [1797399936.307936127] [g1_spread_cloth]: Planning RETURN_2 (PLAN ONLY)
+[INFO] [1797399936.392422984] [g1_spread_cloth]: RETURN_2: published 1 chained stages; inspect RViz
+MoveIt reported trajectory completion. This does not verify contact or grasp.
+RETURN_2 0.10999999999999999 [0.5400185408028951, 0.26937566935744195, 0.059491029133164126] {'index': 8, 'samples': 13, 'max_deviation_m': 0.002091345805561471, 'spacing_m': [0.5397875117614174, 0.5428644247565685], 'duration_s': 3.418257096, 'mock_end_error_rad': 0.0}
+[INFO] [1797399940.067262997] [g1_spread_cloth]: Planning RETURN_3 (PLAN ONLY)
+[INFO] [1797399940.180665165] [g1_spread_cloth]: RETURN_3: published 1 chained stages; inspect RViz
+MoveIt reported trajectory completion. This does not verify contact or grasp.
+RETURN_3 0.10999999999999999 [0.45972058874875055, 0.27063710975470484, 0.0596964934586285] {'index': 9, 'samples': 13, 'max_deviation_m': 0.0029052612649763158, 'spacing_m': [0.5397875117614174, 0.543357899307136], 'duration_s': 3.433517046, 'mock_end_error_rad': 3.9083316678609203e-05}
+[INFO] [1797399943.859180746] [g1_spread_cloth]: Planning RETURN_4 (PLAN ONLY)
+[INFO] [1797399943.969397961] [g1_spread_cloth]: RETURN_4: published 1 chained stages; inspect RViz
+MoveIt reported trajectory completion. This does not verify contact or grasp.
+RETURN_4 0.10999999999999999 [0.37983798892848786, 0.26982436587331676, 0.05957851686630393] {'index': 10, 'samples': 11, 'max_deviation_m': 0.0026154025762293483, 'spacing_m': [0.5401796033644441, 0.5435187451573018], 'duration_s': 3.282241158, 'mock_end_error_rad': 3.603732579016139e-07}
+[INFO] [1797399947.495235143] [g1_spread_cloth]: Planning RETURN_5 (PLAN ONLY)
+[INFO] [1797399947.599125308] [g1_spread_cloth]: RETURN_5: published 1 chained stages; inspect RViz
+MoveIt reported trajectory completion. This does not verify contact or grasp.
+RETURN_5 0.10999999999999999 [0.37998878178687506, 0.2706163129278989, 0.2898201635464632] {'index': 11, 'samples': 11, 'max_deviation_m': 0.01639278417256826, 'spacing_m': [0.5401796033644441, 0.5540927941178517], 'duration_s': 3.21682623, 'mock_end_error_rad': 0.0}
+[INFO] [1797399951.058618164] [g1_spread_cloth]: Planning RETURN_6 (PLAN ONLY)
+[INFO] [1797399951.165576647] [g1_spread_cloth]: RETURN_6: published 1 chained stages; inspect RViz
+MoveIt reported trajectory completion. This does not verify contact or grasp.
+RETURN_6 0.10999999999999999 [0.37987495441772073, 0.2704275365230181, 0.1592640989089642] {'index': 12, 'samples': 8, 'max_deviation_m': 0.008931191974495326, 'spacing_m': [0.5403755387202781, 0.5560912327576242], 'duration_s': 2.666484174, 'mock_end_error_rad': 0.0}
+[INFO] [1797399954.050297427] [g1_spread_cloth]: Planning RETURN_7 (PLAN ONLY)
+[INFO] [1797399954.146539616] [g1_spread_cloth]: RETURN_7: published 1 chained stages; inspect RViz
+MoveIt reported trajectory completion. This does not verify contact or grasp.
+RETURN_7 0.10999999999999999 [0.44452893365606383, 0.14946041891062495, 0.09519194093805718] {'index': 13, 'samples': 10, 'max_deviation_m': 0.011755920526745452, 'spacing_m': [0.29819424727748234, 0.5404112612495097], 'duration_s': 2.89700184, 'mock_end_error_rad': 0.0}
