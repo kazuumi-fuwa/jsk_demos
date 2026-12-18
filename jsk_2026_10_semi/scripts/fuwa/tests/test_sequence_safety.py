@@ -167,3 +167,25 @@ def test_preflight_summary():
     counts, ok = pf.summarize([{'status': pf.PASS}, {'status': pf.WARN}])
     assert ok and counts[pf.WARN] == 1
     assert not pf.summarize([{'status': pf.FAIL}])[1]
+
+
+def test_preflight_scene_objects_created_by_sequence_only_warn():
+    created = pf.sequence_object_ids(SPEC, WALK)
+    assert {'floor', 'spread_assumed_legs', SPEC['table_collision_id']} <= created
+    # A fresh MoveIt has no floor yet: the sequence adds it at its first scene update.
+    assert pf.scene_objects_result([], ['floor'], created, 'spread')[0] == pf.WARN
+    assert 'UPDATE HARDWARE SCENE' in pf.scene_objects_result([], ['floor'], created, 'spread')[1]
+    assert pf.scene_objects_result([], ['floor'], created, 'safe')[0] == pf.WARN
+    assert pf.scene_objects_result(['floor'], ['floor'], created, 'spread')[0] == pf.PASS
+    # A manually placed object the sequence does not create must already be there.
+    assert pf.scene_objects_result(['floor'], ['floor', 'my_box'], created, 'pick')[0] == pf.FAIL
+    manual = {'pick': {'surface': {'estimate': False, 'id': 'pick_surface_estimated'}}}
+    assert 'pick_surface_estimated' not in pf.sequence_object_ids(SPEC, manual)
+
+
+def test_preflight_waits_for_publisher_discovery():
+    counts = iter([0, 0, 1])
+    spins = []
+    assert pf.wait_publishers(lambda: next(counts), spins.append, 3.) == 1
+    assert len(spins) == 2
+    assert pf.wait_publishers(lambda: 0, lambda t: None, 0.) == 0   # nobody: still 0 -> FAIL upstream

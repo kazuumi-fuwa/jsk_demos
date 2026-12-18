@@ -69,7 +69,7 @@ python3 tools/preflight_check.py --mode hardware --phase safe     # 安全姿勢
 | 環境 | `ROS_DOMAIN_ID=164`、`ROS_LOCALHOST_ONLY` 未設定 |
 | ロボット | `/joint_states` の配信元が１つ、新しい、全関節がある、時刻のずれが 0.5 s 以内 |
 | MoveIt | `/move_action`、`/execute_trajectory`、各サービス、`gear_sonic_controller` の登録 |
-| Scene | `floor` と台の ID がある。現在の姿勢が衝突していない |
+| Scene | `floor` と台の ID がある。現在の姿勢が衝突していない。`floor`・展開用の机・推定した布の台はスクリプトが最初の Scene 更新（`UPDATE HARDWARE SCENE`）で追加するので、起動直後に無いのは WARN（`safe` では安全姿勢の検査に入らない、という警告）。手で置く台（`pick.surface_object_id`）が無いのは FAIL |
 | 制御 | 安全姿勢用の腕アクション、両手のアクション（hands のときは必須）、`/cmd_vel` の購読者（歩行するとき） |
 | カメラ | RGB・深度・CameraInfo が新しい、深度形式、TF（カメラ → pelvis） |
 | 認識 | `/cloth/corners_3d` が新しい、pelvis 座標、把持点まで計算できる |

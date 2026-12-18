@@ -82,6 +82,44 @@ def publisher_result(count, topic):
     return PASS, '1 publisher'
 
 
+def scene_objects_result(ids, required, created_by_sequence, phase):
+    """Collision objects in the Planning Scene before the run.
+
+    The pick/spread sequence adds or replaces its own objects (floor, spread table, estimated pick
+    surface) at its first scene update (UPDATE HARDWARE SCENE), so before the first run they are
+    normally absent: WARN. Anything else that is required must already be there: FAIL.
+    """
+    missing = [i for i in required if i not in ids]
+    if not missing:
+        return PASS, f'objects {sorted(ids)}'
+    external = [i for i in missing if i not in created_by_sequence]
+    if external:
+        return FAIL, f'missing {external} (not created by the sequence; add them first); present {sorted(ids)}'
+    if phase == 'safe':
+        return WARN, (f'missing {missing}; the safe-pose collision check will not see them '
+                      f'(run the sequence once, or keep the arms clear of the table)')
+    return WARN, f'missing {missing}; the sequence adds them at its first scene update (UPDATE HARDWARE SCENE)'
+
+
+def sequence_object_ids(spec, walk):
+    """IDs that g1_spread_sequence adds or replaces itself (g1_spread_scene.scene_objects, pick surface)."""
+    ids = {'floor', 'spread_assumed_legs', spec.get('table_collision_id', 'measured_spread_table')}
+    surface = walk.get('pick', {}).get('surface', {})
+    if surface.get('estimate'):
+        ids.add(surface.get('id', 'pick_surface_estimated'))
+    return ids
+
+
+def wait_publishers(count, spin, seconds, step=.05):
+    """Poll count() while spinning: right after node start DDS discovery has not run, so the count reads 0."""
+    end = time.monotonic() + seconds
+    n = count()
+    while n == 0 and time.monotonic() < end:
+        spin(step)
+        n = count()
+    return n
+
+
 def age_result(age_s, limit_s, what):
     if age_s is None:
         return FAIL, f'no {what} received'
@@ -204,9 +242,10 @@ def ros_checks(report, args, phase, spec, walk):
         # -- joint states
         node.create_subscription(JointState, '/joint_states', lambda m: latest.setdefault('joints', m),
                                  qos_profile_sensor_data)
-        report.run('robot', '/joint_states publishers',
-                   lambda: publisher_result(node.count_publishers('/joint_states'), '/joint_states'))
         msg = wait_for('joints', 3.)
+        report.run('robot', '/joint_states publishers', lambda: publisher_result(
+            wait_publishers(lambda: node.count_publishers('/joint_states'),
+                            lambda t: rclpy.spin_once(node, timeout_sec=t), 3.), '/joint_states'))
         report.run('robot', '/joint_states fresh', lambda: age_result(age(msg.header.stamp) if msg else None,
                                                                       0.5, 'joint state'))
         if msg:
@@ -271,8 +310,7 @@ def ros_checks(report, args, phase, spec, walk):
                 surface = walk.get('pick', {}).get('surface_object_id')
                 if need['pick_config'] and surface:
                     required.append(surface)
-                missing = [i for i in required if i not in ids]
-                return (FAIL, f'missing {missing}; present {ids}') if missing else (PASS, f'objects {ids}')
+                return scene_objects_result(ids, required, sequence_object_ids(spec, walk), phase)
             report.run('scene', 'required collision objects', scene)
 
             def validity():
