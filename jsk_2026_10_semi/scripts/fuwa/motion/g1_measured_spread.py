@@ -133,16 +133,21 @@ def walk_solver(cfg, opt):
                           np.fromstring(joint.find('axis').get('xyz'), sep=' ')))
         chains[side] = chain
 
-    def solve(seed, target):
+    def solve(seed, target, points=None):
         # Fix the shared waist once. Penalize wrist rotation and branch jumps.
+        # points: optional {'left': xyz, 'right': xyz} grasp goals in pelvis
+        # (perceived pick); then only the waist pitch of target is used.
         x, height, pitch = target
         solution = dict(zip(WAIST, [0., 0., pitch]))
         goals = {}
         for side, sign in zip(sides, (1, -1)):
             names = GROUPS[side + '_arm']
             previous = np.array([seed[k] for k in names])
-            xy = table_xy(t, x - t['near_edge_distance_m'], sign * opt['spacing_m']/2)
-            goal = np.array([*xy, height - t['pelvis_height_m']])
+            if points is not None:
+                goal = np.array(points[side], dtype=float)
+            else:
+                xy = table_xy(t, x - t['near_edge_distance_m'], sign * opt['spacing_m']/2)
+                goal = np.array([*xy, height - t['pelvis_height_m']])
             if not np.all(np.isfinite(goal)) or not np.all((cfg['workspace']['min'] <= goal) & (goal <= cfg['workspace']['max'])):
                 raise ValueError('Grasp outside workspace')
             goals[side] = goal.tolist()
@@ -633,13 +638,28 @@ def run_sequence(cfg, node, state, waist, opt, execute):
         'stamp': {'sec': stamp // 10**9, 'nanosec': stamp % 10**9},
         'positions': history[0]['positions']}, indent=2))
     session.record(name='START', grasp_pelvis_m=history[0]['grasp_pelvis_m'])
+
+    def remember(name):
+        history.append(history_entry(node, name, session.last_planned))
+        (log_dir / 'history.json').write_text(json.dumps(history, indent=2))
+    pick = seq.get('pick')
     for step in opt['sequence']:
         if 'advance_m' in step:
             state, waist = session.walk(step, state, waist, seq.get('nominal_walk', False))
             continue
+        if pick and step['name'] == 'PREPARE':
+            # Perceived two-hand pick replaces the fixed PREPARE grasp.
+            from cloth_pick_stages import run_pick
+            state, waist = run_pick(session, state, waist, pick['config'], pick['source'],
+                                    pick['reach_only'], remember)
+            if pick['reach_only']:
+                print('REACH complete. Both hands are at the cloth; no grasp, lift or walk.', flush=True)
+                if not execute:
+                    session.set_table(*initial_table)
+                return
+            continue
         state, waist = session.stage(step['name'], state, waist)
-        history.append(history_entry(node, step['name'], session.last_planned))
-        (log_dir / 'history.json').write_text(json.dumps(history, indent=2))
+        remember(step['name'])
     print('SPREAD complete. Cloth held at the final pose.', flush=True)
     state, waist = run_retreat(session, state, waist)
     run_safe_pose(session, state)

@@ -93,6 +93,26 @@ python3 motion/g1_spread_sequence.py --mode hardware --execute --near-m <実測�
 
 `raise_m`、`back_to_m` はローカルのビューアで決めた仮の値。
 
+### 4.3b 認識した布の角を両手でつかんでから始める（`--pick-from`、未検証）
+
+固定の PREPARE の代わりに、認識した手前の２つの角を両手でつかむ。実装は `motion/cloth_pick_stages.py`、設定は `config/spread_walk.yaml` の `pick:`（すべて仮の値）。
+
+PICK_PREGRASP（両手を把持点の `approach_m` 上へ）→ PICK_DESCEND（把持点へ下ろす）→ GRASP（両手を閉じる）→ PICK_LIFT（真上に LIFT の高さまで）→ 以降は LIFT から従来どおり
+
+- 角の入力：`--pick-from live` は `/cloth/corners_3d`（pelvis 座標）を `motion/cloth_pick_targets.py` と同じ検査で集める。`--pick-from <JSON>` は `cloth_pick_targets.py` が保存したファイルを使う（`max_age_s` より古いものは拒否。間にロボットを動かさないこと）。
+- 把持点：角から手前の辺に沿って内側へ `inset_side_m`、辺と直交する方向に布の上へ `inset_depth_m`、表面から `clearance_m` 上。両手の間隔が布幅を超えると拒否する。
+- 布は**手が届く別の台の上**にある前提。開始時の展開用の机（`initial_near_m` 先）には届かない。その台は自分で Planning Scene に追加し、ID を `surface_object_id` に書くと計画時に存在を必須にできる。
+- 腕の各区間は従来と同じく、計画 → FK・全身衝突・布幅の検査 → RViz → 確認入力 → 実行 → 終端確認、の順で進む。
+- GRASP は `--execute` のときだけ、`GRASP CLOTH` の入力後に両手を閉じ、目視で `CLOTH GRASPED` を入力してから PICK_LIFT へ進む。把持できたかをセンサで判定する機能はない。計画のみのときは表示だけ。
+- `--reach-only` を付けると PICK_DESCEND で止まる（両手を布へ伸ばすだけ。つかむ・持ち上げる・歩く動作はしない）。
+
+```bash
+# 計画のみ：両手を伸ばすところまで
+python3 motion/g1_spread_sequence.py --mode hardware --near-m <実測値> --pick-from live --reach-only
+# 計画のみ：つかんで LIFT し、展開まで
+python3 motion/g1_spread_sequence.py --mode hardware --near-m <実測値> --pick-from live
+```
+
 ### 4.4 途中で中止したときの復帰
 
 各実行の記録は `results/sequence_runs/<時刻>-hardware-execute/` に残る（`history.json`、`sequence.json`、`start_pose.json`）。止まった位置から、通過した区間を逆にたどって開始姿勢へ戻すには次を実行する。

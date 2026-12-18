@@ -5,8 +5,8 @@ Collects /cloth/corners_3d (pelvis, four points), takes the two corners nearest
 the robot (smallest pelvis X; left = larger Y), checks spacing, level and
 frame-to-frame stability, and saves the median grasp points as JSON. Never
 commands the robot. The JSON (or collect_pick_targets() from a running node)
-is meant to replace the fixed PREPARE grasp of g1_spread_sequence.py once the
-pick stages (pregrasp -> descend -> close hands -> LIFT) are added there.
+replaces the fixed PREPARE grasp with g1_spread_sequence.py --pick-from
+(motion/cloth_pick_stages.py: pregrasp -> descend -> close hands -> lift).
 
 Corner labels from the image (TL/BL/BR/TR) are not trusted for left/right: the
 choice uses pelvis geometry only.

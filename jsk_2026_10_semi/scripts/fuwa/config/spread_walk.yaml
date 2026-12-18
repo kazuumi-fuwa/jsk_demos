@@ -42,7 +42,7 @@ execution_check:
 #   DRAW: 0.100/0.110/0.115 passed; 0.120/0.125 SPREAD unreachable;
 #         sweep valid down to 0.08 (0.06 hits the hips).
 sequence:
-  - {name: PREPARE, target: [0.38, 0.96, 0.0]}
+  - {name: PREPARE, target: [0.38, 0.96, 0.0]}  # replaced by the pick below with --pick-from
   - {name: LIFT, target: [0.38, 1.09, 0.0]}
   - {name: APPROACH, advance_m: 0.57, stop_window_m: [-0.03, 0.01]}
   - {name: LOWER, target: [0.38, 0.86, 0.0]}
@@ -59,3 +59,26 @@ sequence:
 return:
   raise_m: 0.12
   walk_back: {name: WALK_BACK, back_to_m: 0.80, stop_window_m: [-0.05, 0.05]}
+# Perceived two-hand pick (g1_spread_sequence.py --pick-from live|PICK_JSON,
+# motion/cloth_pick_stages.py). Replaces PREPARE with PICK_PREGRASP -> PICK_DESCEND
+# -> GRASP -> PICK_LIFT, then continues at LIFT. The cloth must lie on a surface
+# within reach (not the spread table at initial_near_m); add that surface to the
+# Planning Scene yourself and name it in surface_object_id so planning requires it.
+# PROVISIONAL: not planned against the real robot model nor run on the robot.
+pick:
+  approach_m: 0.10        # PICK_PREGRASP height above the grasp points
+  clearance_m: 0.02       # grasp point (pad) above the perceived cloth surface
+  inset_side_m: 0.03      # grasp moved along the near edge toward the other corner
+  inset_depth_m: 0.03     # grasp moved onto the cloth, away from the robot
+  waist_pitch_rad: 0.0    # waist pitch for the pick stages (limits -0.10..0.20)
+  min_lift_m: 0.05        # PICK_LIFT (to the LIFT height) must rise at least this much
+  max_age_s: 60.0         # reject an older PICK_JSON; the robot must not move in between
+  surface_object_id: null # e.g. pick_surface (must already be in the Planning Scene)
+  live:                   # --pick-from live: same checks as motion/cloth_pick_targets.py
+    frames: 10
+    max_spread_m: 0.01
+    spacing_tolerance_m: 0.08
+    timeout_s: 15.0
+  hands:                  # GRASP: both hands, same targets as g1_hand_control close
+    positions: [0.3, 0.6, 1.7, 1.7, 1.7, 1.7]
+    duration_s: 2.0

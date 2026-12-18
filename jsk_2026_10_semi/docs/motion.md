@@ -5,6 +5,14 @@
 reviewed right-wrist execution with revalidation. The descriptions below cover the
 older entry points; their behavior has not been changed.
 
+2026-12-18 addition: `g1_spread_sequence.py --pick-from live|PICK_JSON` replaces the
+fixed PREPARE with a perceived two-hand pick ([cloth_pick_stages](../scripts/fuwa/motion/cloth_pick_stages.py)):
+PICK_PREGRASP -> PICK_DESCEND -> GRASP (both hands close after typed confirmation)
+-> PICK_LIFT, then the existing LIFT. `--reach-only` stops after PICK_DESCEND. Grasp
+points are the two pelvis-nearest corners of `/cloth/corners_3d`, moved inward by
+configured insets. Grasp success is operator-confirmed only. Offline geometry tests
+exist; MoveIt and hardware runs have not been performed.
+
 Source-inspection baseline: 2026-11-13. MoveIt clients are implemented; external robot models, controller routing, and physical execution remain unverified. See [architecture](architecture.md) for ROS interfaces and [development](development.md) for planning-only procedures.
 
 ## A cloth point is not a wrist pose
