@@ -77,7 +77,27 @@ pick:
   min_lift_m: 0.05        # PICK_LIFT (to the LIFT height) must rise at least this much
   max_age_s: 60.0         # reject an older PICK_JSON; the robot must not move in between
   recheck_tolerance_m: 0.03  # live + execute: corners re-observed after PICK_PREGRASP may move this much
-  surface_object_id: null # e.g. pick_surface (must already be in the Planning Scene)
+  surface_object_id: null # manual alternative to surface.estimate (fixed in the scene; not with --approach)
+  # --approach: walk by /cmd_vel (base_walk) until the near-edge midpoint of the
+  # perceived cloth is target_x_m ahead of the pelvis, re-perceiving after every step.
+  approach:
+    target_x_m: 0.33      # near-corner midpoint pelvis X to stop at (reachability NOT verified)
+    tolerance_m: 0.02     # stop when within this of target_x_m
+    max_step_m: 0.25      # longest single walk before re-perceiving
+    max_total_m: 1.0      # refuse if the cloth needs more walking than this
+    max_iterations: 6
+    max_lateral_m: 0.10   # cloth midpoint |Y| above this: re-align the robot (no side-stepping)
+    max_yaw_rad: 0.20     # near edge rotated more than this: re-align the robot
+  # Collision box for the surface under the cloth, estimated from the perceived
+  # corners (footprint + margins, floor to cloth height) and refreshed after every
+  # approach step. It covers only the cloth footprint plus margins, not the whole table.
+  surface:
+    estimate: true
+    id: pick_surface_estimated
+    margin_near_m: 0.05   # toward the robot
+    margin_far_m: 0.05
+    margin_side_m: 0.05
+    gap_m: 0.005          # box top below the perceived cloth
   live:                   # --pick-from live: same checks as motion/cloth_pick_targets.py
     frames: 10
     max_spread_m: 0.01

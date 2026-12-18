@@ -160,9 +160,11 @@ def offline_checks(report, args, phase):
 
         def pick_cfg():
             p = load_pick_config(walk)
-            note = f'surface_object_id {p["surface_object_id"]!r}'
-            return (WARN, note + ' (pick surface not required in the scene)') if not p['surface_object_id'] \
-                else (PASS, note)
+            if p['surface']['estimate']:
+                return PASS, f'pick surface estimated from perception as {p["surface"]["id"]!r}'
+            if p['surface_object_id']:
+                return PASS, f'manual pick surface {p["surface_object_id"]!r} (not with --approach)'
+            return WARN, 'no pick surface in the scene (neither estimate nor surface_object_id)'
         report.run('config', 'pick config', pick_cfg)
     from g1_safe_pose import load_safe_pose
     report.run('config', 'safe pose (within URDF limits)',

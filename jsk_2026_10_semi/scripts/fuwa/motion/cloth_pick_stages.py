@@ -73,6 +73,30 @@ def load_pick_config(opt):
     if surface is not None and (not isinstance(surface, str) or not surface):
         raise ValueError('pick.surface_object_id must be a collision object ID or null')
     out['surface_object_id'] = surface
+    a = p.get('approach', {})
+    out['approach'] = {
+        'target_x_m': _number(a.get('target_x_m'), 'approach.target_x_m', 0.15, 0.60),
+        'tolerance_m': _number(a.get('tolerance_m'), 'approach.tolerance_m', 0.005, 0.10),
+        'max_step_m': _number(a.get('max_step_m'), 'approach.max_step_m', 0.02, 0.50),
+        'max_total_m': _number(a.get('max_total_m'), 'approach.max_total_m', 0.05, 1.50),
+        'max_iterations': int(_number(a.get('max_iterations'), 'approach.max_iterations', 1, 10)),
+        'max_lateral_m': _number(a.get('max_lateral_m'), 'approach.max_lateral_m', 0.0, 0.30),
+        'max_yaw_rad': _number(a.get('max_yaw_rad'), 'approach.max_yaw_rad', 0.0, 0.50),
+    }
+    if out['approach']['tolerance_m'] >= out['approach']['max_step_m']:
+        raise ValueError('pick.approach.tolerance_m must be below max_step_m')
+    s = p.get('surface', {})
+    if not isinstance(s.get('estimate'), bool):
+        raise ValueError('pick.surface.estimate must be true or false')
+    out['surface'] = {
+        'estimate': s['estimate'],
+        'id': s.get('id') if isinstance(s.get('id'), str) and s.get('id') else 'pick_surface_estimated',
+        **{k: _number(s.get(k), 'surface.' + k, 0.0, 0.30)
+           for k in ('margin_near_m', 'margin_far_m', 'margin_side_m')},
+        'gap_m': _number(s.get('gap_m'), 'surface.gap_m', 0.0, 0.05),
+    }
+    if out['surface']['estimate'] and surface:
+        raise ValueError('Use either pick.surface.estimate or pick.surface_object_id, not both')
     return out
 
 
@@ -161,6 +185,60 @@ def lift_height(opt):
         if step['name'] == 'LIFT':
             return float(step['target'][1])
     raise ValueError('Walk config has no LIFT stage to continue from')
+
+
+def edge_frame(corners):
+    """Near edge of the cloth: midpoint xyz, unit edge direction e (right->left)
+    and unit normal n pointing away from the robot, both in the pelvis XY plane."""
+    left, right = (_xyz(corners[s], s) for s in ('left', 'right'))
+    ex, ey = left[0] - right[0], left[1] - right[1]
+    length = math.hypot(ex, ey)
+    if length < 1e-3:
+        raise ValueError('Near corners coincide')
+    e = (ex / length, ey / length)
+    n = (e[1], -e[0])
+    if n[0] < 0:
+        raise ValueError('Near edge faces away from the robot; check the corner order')
+    mid = [(a + b) / 2 for a, b in zip(left, right)]
+    return mid, e, n, length
+
+
+def approach_step(corners, approach):
+    """Signed forward walk [m] that brings the near-edge midpoint toward target_x_m.
+    0 when within tolerance; at most max_step_m. Refuses lateral/yaw misalignment,
+    which forward walking cannot fix."""
+    mid, _, n, _ = edge_frame(corners)
+    if abs(mid[1]) > approach['max_lateral_m']:
+        raise ValueError(f'Cloth midpoint is {mid[1]:+.3f} m to the side (limit '
+                         f'{approach["max_lateral_m"]:.2f}); re-align the robot in front of the cloth')
+    yaw = math.atan2(n[1], n[0])
+    if abs(yaw) > approach['max_yaw_rad']:
+        raise ValueError(f'Cloth edge rotated {yaw:+.3f} rad (limit {approach["max_yaw_rad"]:.2f}); '
+                         're-align the robot square to the cloth')
+    error = mid[0] - approach['target_x_m']
+    if abs(error) <= approach['tolerance_m']:
+        return 0.0
+    return max(-approach['max_step_m'], min(approach['max_step_m'], error))
+
+
+def shifted(corners, forward_m):
+    """Corners as seen after the pelvis walked forward_m straight ahead."""
+    return {side: [xyz[0] - forward_m, xyz[1], xyz[2]] for side, xyz in corners.items()}
+
+
+def surface_box(corners, surface, cloth_length_m, pelvis_height_m):
+    """Box under the cloth: footprint (+margins), from the floor to just below the cloth.
+    Returns center xyz, size [along n, along e, z] and yaw (box X axis along n)."""
+    mid, e, n, spacing = edge_frame(corners)
+    top = min(corners['left'][2], corners['right'][2]) - surface['gap_m']
+    bottom = -pelvis_height_m
+    if top - bottom < 0.05:
+        raise ValueError(f'Perceived cloth height {top + pelvis_height_m:.3f} m above the floor is implausible')
+    depth = cloth_length_m + surface['margin_near_m'] + surface['margin_far_m']
+    offset = cloth_length_m / 2 + (surface['margin_far_m'] - surface['margin_near_m']) / 2
+    center = [mid[0] + n[0] * offset, mid[1] + n[1] * offset, (top + bottom) / 2]
+    return {'center': center, 'size': [depth, spacing + 2 * surface['margin_side_m'], top - bottom],
+            'yaw': math.atan2(n[1], n[0])}
 
 
 # ---------------------------------------------------------------- ROS side
@@ -264,15 +342,108 @@ def recheck_corners(session, pick, corners):
     print(f'Corner recheck: moved {shift:.3f} m (limit {pick["recheck_tolerance_m"]:.3f})', flush=True)
 
 
-def run_pick(session, state, waist, pick, source, stop_after=None, after_stage=None):
-    """Perceive, then PICK_PREGRASP -> PICK_DESCEND [-> GRASP -> PICK_LIFT]. Returns (state, waist).
-    stop_after: None (all) or one of STOP_POINTS."""
+def apply_surface(session, box, surface):
+    """Add/replace the estimated pick surface box in the Planning Scene and read it back."""
+    from geometry_msgs.msg import Pose
+    from moveit_msgs.msg import CollisionObject, PlanningSceneComponents
+    from moveit_msgs.srv import ApplyPlanningScene, GetPlanningScene
+    from shape_msgs.msg import SolidPrimitive
+    node, cfg = session.node, session.cfg
+    if session.execute == 'hardware' or cfg.get('walk_scene') == 'hardware':
+        if not getattr(session, 'surface_approved', False):
+            print(f'Pick surface box {surface["id"]}: center {[round(v, 3) for v in box["center"]]}, '
+                  f'size {[round(v, 3) for v in box["size"]]}, yaw {box["yaw"]:+.3f}', flush=True)
+            if not node.confirm('UPDATE HARDWARE SCENE'):
+                raise RuntimeError('Pick surface update cancelled')
+            session.surface_approved = True
+    obj = CollisionObject()
+    obj.id, obj.header.frame_id, obj.operation = surface['id'], 'pelvis', CollisionObject.ADD
+    obj.pose.orientation.w = 1.
+    pose = Pose()
+    pose.position.x, pose.position.y, pose.position.z = box['center']
+    pose.orientation.z, pose.orientation.w = math.sin(box['yaw'] / 2), math.cos(box['yaw'] / 2)
+    obj.primitives = [SolidPrimitive(type=SolidPrimitive.BOX, dimensions=list(box['size']))]
+    obj.primitive_poses = [pose]
+
+    def call(kind, name, request):
+        client = node.create_client(kind, name)
+        try:
+            if not client.wait_for_service(timeout_sec=5.):
+                raise RuntimeError(name + ' unavailable')
+            return node.wait(client.call_async(request), 5., name)
+        finally:
+            node.destroy_client(client)
+    request = ApplyPlanningScene.Request()
+    request.scene.is_diff = request.scene.robot_state.is_diff = True
+    request.scene.world.collision_objects = [obj]
+    if not call(ApplyPlanningScene, '/apply_planning_scene', request).success:
+        raise RuntimeError('Pick surface update failed')
+    read = GetPlanningScene.Request()
+    read.components.components = PlanningSceneComponents.WORLD_OBJECT_NAMES
+    ids = {o.id for o in call(GetPlanningScene, '/get_planning_scene', read).scene.world.collision_objects}
+    if surface['id'] not in ids:
+        raise RuntimeError(f'Pick surface {surface["id"]} missing after update')
+    if surface['id'] not in cfg['required_objects']:
+        cfg['required_objects'].append(surface['id'])
+    session.record(name='PICK_SURFACE', **box)
+
+
+def update_surface(session, pick, corners):
+    if pick['surface']['estimate']:
+        t = session.cfg['measured_table']
+        apply_surface(session, surface_box(corners, pick['surface'], t['cloth_length_m'], t['pelvis_height_m']),
+                      pick['surface'])
+
+
+def approach_cloth(session, state, pick):
+    """Walk by /cmd_vel until the cloth is at approach.target_x_m, re-perceiving after
+    every step. Plan only: the walk is simulated by shifting the corners.
+    Returns the corners as seen from the final pose."""
+    a = pick['approach']
+    has_table = not session.cfg.get('no_spread_table')
+    corners = perceive(session, pick, 'live', label='APPROACH_CORNERS')
+    walked = 0.
+    for i in range(1, a['max_iterations'] + 1):
+        step = approach_step(corners, a)
+        if step == 0.:
+            mid = edge_frame(corners)[0]
+            print(f'APPROACH done: cloth near edge {mid[0]:.3f} m ahead (target {a["target_x_m"]:.3f}), '
+                  f'walked {walked:+.3f} m', flush=True)
+            session.record(name='PICK_APPROACH', walked_m=round(walked, 4), near_edge_x_m=round(mid[0], 4))
+            return corners
+        if abs(walked + step) > a['max_total_m']:
+            raise ValueError(f'Approach would walk {walked + step:+.3f} m in total (limit {a["max_total_m"]:.2f}); '
+                             'place the robot closer to the cloth')
+        # Whole-body clearance at the predicted pose, before any walking.
+        if has_table:
+            near = session.cfg['measured_table']['near_edge_distance_m']
+            session.sweep(state, near, near - step)
+        update_surface(session, pick, shifted(corners, step))
+        session.valid(state)
+        label = f'PICK_APPROACH_{i}'
+        if not session.execute:
+            print(f'{label} (plan only): would walk {step:+.3f} m on /cmd_vel', flush=True)
+            corners, walked = shifted(corners, step), walked + step
+            continue
+        session.script_walk(label, step)
+        walked += step
+        state, _ = session.fresh()
+        corners = perceive(session, pick, 'live', label=f'APPROACH_CORNERS_{i}')
+    raise ValueError(f'Cloth not within {a["tolerance_m"]:.3f} m of the target after '
+                     f'{a["max_iterations"]} steps; check perception and the walk')
+
+
+def run_pick(session, state, waist, pick, source, stop_after=None, after_stage=None, corners=None):
+    """Perceive (unless corners are given), then PICK_PREGRASP -> PICK_DESCEND
+    [-> GRASP -> PICK_LIFT]. Returns (state, waist). stop_after: None (all) or one of STOP_POINTS."""
     from g1_measured_spread import joint_values
     if stop_after not in (None, *STOP_POINTS):
         raise ValueError(f'stop_after must be one of {STOP_POINTS}')
     cfg = session.cfg
     t = cfg['measured_table']
-    corners = perceive(session, pick, source)
+    if corners is None:
+        corners = perceive(session, pick, source)
+    update_surface(session, pick, corners)
     grasp = grasp_points(corners, pick)
     spacing = check_grasp_geometry(grasp, cfg['hands'], t['cloth_width_m'])
     stages = pick_targets(grasp, pick, lift_height(session.opt), t['pelvis_height_m'])

@@ -690,11 +690,19 @@ def sequence_steps(session, state, waist, opt, seq, remember):
             continue
         if pick and step['name'] == 'PREPARE':
             # Perceived two-hand pick replaces the fixed PREPARE grasp.
-            from cloth_pick_stages import run_pick
+            from cloth_pick_stages import approach_cloth, run_pick
+            corners = approach_cloth(session, state, pick['config']) if pick.get('approach') else None
             state, waist = run_pick(session, state, waist, pick['config'], pick['source'],
-                                    pick['stop_after'], remember)
+                                    pick['stop_after'], remember, corners=corners)
             if pick['stop_after']:
                 return PICK_STOP_MESSAGES[pick['stop_after']]
+            continue
+        if pick and step['name'] == 'LIFT':
+            # After a pick the table distance is arbitrary (it is corrected by the
+            # APPROACH walk); keep LIFT at its nominal pelvis pose instead of shifting it.
+            joints, goals = session.solve(joint_values(state), stationary_target(opt, 'LIFT', opt['initial_near_m']))
+            state, waist = session.stage('LIFT', state, waist, joints=joints, goals=goals)
+            remember('LIFT')
             continue
         state, waist = session.stage(step['name'], state, waist)
         remember(step['name'])

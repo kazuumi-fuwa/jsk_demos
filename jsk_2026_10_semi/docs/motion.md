@@ -18,6 +18,10 @@ interrupted `--execute` run opens a recovery menu (HOLD / RELEASE / RETRACE /
 SAFE POSE, [sequence_recovery](../scripts/fuwa/motion/sequence_recovery.py)); nothing moves without
 typed confirmation. [preflight_check](../scripts/fuwa/tools/preflight_check.py) is a read-only
 readiness check. Procedure: [LAB_PROCEDURE](../scripts/fuwa/LAB_PROCEDURE.md).
+`--approach` walks by `/cmd_vel` (open loop per step) until the perceived near cloth
+edge is at `pick.approach.target_x_m`, re-perceiving after each step (closed loop at
+the stops); the pick surface collision box is estimated from the corners and
+refreshed per step. Pick-only runs may omit `--near-m` (spread table not modelled).
 
 Source-inspection baseline: 2026-11-13. MoveIt clients are implemented; external robot models, controller routing, and physical execution remain unverified. See [architecture](architecture.md) for ROS interfaces and [development](development.md) for planning-only procedures.
 

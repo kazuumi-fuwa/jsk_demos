@@ -20,6 +20,9 @@ hands close after confirmation) -> PICK_LIFT, then LIFT and the rest as before.
 Phased testing (see LAB_PROCEDURE.md):
   pick phase    --pick-from live --stop-after PICK_DESCEND|GRASP|PICK_LIFT
                 (--reach-only = --stop-after PICK_DESCEND)
+                --approach walks by /cmd_vel until the perceived cloth is in
+                reach (re-perceiving after every step); a pick-only run needs no
+                --near-m (the spread table is then not modelled)
   spread phase  no --pick-from; the cloth is already held, or --handover lets
                 the operator give it at PREPARE
   --grasp-mode attached: the operator attaches (tapes) the cloth instead of a
@@ -48,8 +51,18 @@ STOP_CHOICES = ('PICK_DESCEND', 'GRASP', 'PICK_LIFT')
 def argument_errors(args, walk_opt):
     """CLI combinations that are refused before ROS is contacted (pure; unit tested)."""
     errors = []
-    if args.mode == 'hardware' and args.near_m is None:
-        errors.append('Hardware requires --near-m (measured)')
+    pick_only = bool(args.pick_from and (args.stop_after or args.reach_only))
+    approach = getattr(args, 'approach', False)
+    if args.mode == 'hardware' and args.near_m is None and not pick_only:
+        errors.append('Hardware requires --near-m (measured; optional only for a pick-only run with --stop-after)')
+    if approach:
+        if args.pick_from != 'live':
+            errors.append('--approach needs --pick-from live (it re-perceives after every step)')
+        if getattr(args, 'walk_mode', 'script') != 'script':
+            errors.append('--approach walks by script; it cannot be used with --walk-mode operator')
+        if (walk_opt.get('pick') or {}).get('surface_object_id'):
+            errors.append('--approach cannot use a manual pick.surface_object_id (it does not move with '
+                          'the robot); use pick.surface.estimate')
     if args.nominal_walk and args.mode == 'hardware':
         errors.append('--nominal-walk is simulation only')
     if args.reach_only and args.stop_after not in (None, 'PICK_DESCEND'):
@@ -64,7 +77,8 @@ def argument_errors(args, walk_opt):
         errors.append(f'{args.pick_from} not found')
     if args.return_from and args.near_m is None:
         errors.append('--return-from requires the current --near-m')
-    if args.near_m is not None and not args.return_from:
+    # The window protects the fixed PREPARE (shifted with the table); a pick replaces PREPARE.
+    if args.near_m is not None and not args.return_from and not args.pick_from:
         tolerance = float(walk_opt.get('initial_near_tolerance_m', 0.15))
         offset = args.near_m - float(walk_opt['initial_near_m'])
         if abs(offset) > tolerance:
@@ -95,6 +109,9 @@ def main():
     p.add_argument('--stop-after', choices=STOP_CHOICES,
                    help='With --pick-from: end the run after this pick stage (phased testing)')
     p.add_argument('--reach-only', action='store_true', help='Same as --stop-after PICK_DESCEND')
+    p.add_argument('--approach', action='store_true',
+                   help='With --pick-from live: walk by /cmd_vel until the perceived cloth is at '
+                        'pick.approach.target_x_m, re-perceiving after every step')
     p.add_argument('--grasp-mode', choices=['hands', 'attached'], default='hands',
                    help='hands: close the fingers; attached: the operator attaches (tapes) the cloth')
     p.add_argument('--handover', action='store_true',
@@ -124,9 +141,15 @@ def main():
         from cloth_pick_stages import load_pick_config
         pick_config = load_pick_config(opt)
     if args.pick_from:
-        pick = {'config': pick_config, 'source': args.pick_from, 'stop_after': stop_after}
+        pick = {'config': pick_config, 'source': args.pick_from, 'stop_after': stop_after,
+                'approach': args.approach}
         if pick_config['surface_object_id']:
             cfg['required_objects'].append(pick_config['surface_object_id'])
+    if args.near_m is None and pick and stop_after:
+        # Pick-only run without a measured spread table: do not model that table at all.
+        cfg['no_spread_table'] = True
+        table_ids = (cfg['measured_table']['id'], 'spread_assumed_legs')
+        cfg['required_objects'][:] = [o for o in cfg['required_objects'] if o not in table_ids]
     log_dir = args.log_dir or Path('results/sequence_runs') / (
         time.strftime('%Y%m%d-%H%M%S') + f'-{args.mode}' + ('-execute' if execute else '-plan'))
     log_dir.mkdir(parents=True, exist_ok=False)
@@ -135,7 +158,8 @@ def main():
         'group': cfg['planning']['group'], 'controllers': controllers,
         'return_from': str(args.return_from) if args.return_from else None,
         'walk_mode': args.walk_mode, 'pick_from': args.pick_from, 'stop_after': stop_after,
-        'grasp_mode': args.grasp_mode, 'handover': args.handover}, indent=2))
+        'grasp_mode': args.grasp_mode, 'handover': args.handover, 'approach': args.approach,
+        'spread_table_modelled': not cfg.get('no_spread_table')}, indent=2))
     if args.pick_from not in (None, 'live'):
         (log_dir / 'pick_targets.json').write_text(Path(args.pick_from).read_text())
     (log_dir / 'walk.yaml').write_text(Path(args.walk).read_text())

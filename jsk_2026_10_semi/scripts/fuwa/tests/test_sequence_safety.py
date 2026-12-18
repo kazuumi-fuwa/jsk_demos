@@ -20,7 +20,7 @@ SPEC = yaml.safe_load((ROOT / 'config/spread_measured.yaml').read_text())
 
 def args(**kw):
     base = dict(mode='hardware', near_m=0.96, nominal_walk=False, reach_only=False, stop_after=None,
-                pick_from=None, return_from=None, handover=False)
+                pick_from=None, return_from=None, handover=False, approach=False, walk_mode='script')
     base.update(kw)
     return Namespace(**base)
 
@@ -43,6 +43,25 @@ def test_valid_phase_commands_pass():
 ])
 def test_unreasonable_commands_are_refused(kw, message):
     assert any(message in e for e in argument_errors(args(**kw), WALK))
+
+
+def test_pick_only_needs_no_near_and_pick_skips_window():
+    assert argument_errors(args(near_m=None, pick_from='live', stop_after='PICK_LIFT', approach=True), WALK) == []
+    assert argument_errors(args(near_m=1.40, pick_from='live'), WALK) == []
+    assert any('requires --near-m' in e for e in argument_errors(args(near_m=None, pick_from='live'), WALK))
+
+
+@pytest.mark.parametrize('kw,message', [
+    ({'approach': True}, 'live'),
+    ({'approach': True, 'pick_from': 'live', 'walk_mode': 'operator'}, 'operator'),
+])
+def test_approach_refusals(kw, message):
+    assert any(message in e for e in argument_errors(args(**kw), WALK))
+
+
+def test_approach_refuses_manual_surface():
+    walk = {**WALK, 'pick': {**WALK['pick'], 'surface_object_id': 'table2'}}
+    assert any('manual' in e for e in argument_errors(args(pick_from='live', approach=True), walk))
 
 
 def test_return_from_skips_initial_distance_window(tmp_path):

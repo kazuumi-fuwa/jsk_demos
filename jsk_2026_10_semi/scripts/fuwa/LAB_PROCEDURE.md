@@ -38,7 +38,7 @@ source tools/setup_environment.bash hardware ~/ros/colcon_ws/install/setup.bash
    read -r -p '深度スケール [m/単位]: ' DEPTH_SCALE
    ros2 launch ./launch/perception.launch.py depth_scale:="$DEPTH_SCALE"
    ```
-4. 布を置く台（展開用の机とは別の、手が届く台）を RViz の Planning Scene に衝突物として追加し、その ID を `config/spread_walk.yaml` の `pick.surface_object_id` に書く。書かないと事前チェックで WARN になり、計画時に台の有無を確認しない。
+4. 布を置く台の衝突物は、既定（`pick.surface.estimate: true`）では認識した角から自動で作る（布の範囲＋余白 5 cm、床から布の高さまでの箱 `pick_surface_estimated`）。歩くたびに作り直す。手で置く場合は `estimate: false` にして `pick.surface_object_id` に ID を書く（ロボットが歩くと位置がずれるので `--approach` とは併用できない）。
 
 ## 2. 事前チェック（毎回、各フェーズの直前に）
 
@@ -66,20 +66,23 @@ PASS でも、その動作が安全だという保証にはならない。
 
 ## 3. フェーズA：認識して拾う
 
-布を台に置き、ロボットを台の前に立たせる。各段階のあとは必ず「解放 → 安全姿勢」（7章）で戻してから次へ進む。
+布を台に置き、ロボットを布の正面（横ずれ 0.10 m・向き 0.20 rad 以内）に、手が届くより少し遠めに立たせる。距離は測らなくてよい。各段階のあとは必ず「解放 → 安全姿勢」（7章）で戻してから次へ進む。
 
-| 段階 | コマンド（`python3 motion/g1_spread_sequence.py --mode hardware --near-m <実測> ...` に続けて） | 確認すること |
+| 段階 | コマンド（`python3 motion/g1_spread_sequence.py --mode hardware ...` に続けて） | 確認すること |
 |---|---|---|
 | A0 認識のみ | （ロボットのコマンドは使わない）`python3 motion/cloth_pick_targets.py` | 角の座標・間隔が実物と合うか（メジャーで測る）。`rqt_image_view` でマスクと角 |
-| A1 計画のみ | `--pick-from live --reach-only` | RViz で両手が角の上 → 角へ下りる経路。台・腕との衝突、腰の動き |
-| A2 両手を伸ばす | `--pick-from live --reach-only --execute` | 布の手前で止まるか。最初は布をどけて、手の高さを測ってもよい |
-| A3 つかむ | `--pick-from live --stop-after GRASP --execute`（貼り付けなら `--grasp-mode attached` を追加） | パッドが角に来ているか。指が台に当たらないか |
-| A4 持ち上げる | `--pick-from live --stop-after PICK_LIFT --execute`（同上） | 布が落ちずに上がるか。両手の間隔で布が張りすぎないか |
+| A1 計画のみ | `--pick-from live --approach --reach-only` | 何 m 歩く予定か（表示）、RViz で台の箱と、両手が角の上 → 角へ下りる経路 |
+| A1' 近づくだけ | `--pick-from live --approach --reach-only --execute` で、歩き終わった後の `EXECUTE HARDWARE PICK_PREGRASP 1/1` を入力しない（そこで止まり、復帰メニューで Enter） | 歩いて止まった位置。表示される布までの距離 `near edge ... ahead` を実測と比べる |
+| A2 両手を伸ばす | `--pick-from live --approach --reach-only --execute` | 布の手前で止まるか。最初は布をどけて、手の高さを測ってもよい |
+| A3 つかむ | `--pick-from live --approach --stop-after GRASP --execute`（貼り付けなら `--grasp-mode attached` を追加） | パッドが角に来ているか。指が台に当たらないか |
+| A4 持ち上げる | `--pick-from live --approach --stop-after PICK_LIFT --execute`（同上） | 布が落ちずに上がるか。両手の間隔で布が張りすぎないか |
 
-- `--near-m` は展開用の机までの距離（PREPARE 以降の基準）。フェーズAでも必須。`initial_near_m` から ±0.15 m を超えると拒否する（ロボットの置き直し）。
+- **近づく（`--approach`）**：角を認識 → 布の手前の辺の中点が pelvis から `pick.approach.target_x_m`（仮 0.33 m）になるよう、差を `/cmd_vel` で歩く（1回最大 0.25 m、確認文字列 `WALK PICK_APPROACH_1 0.250 m` など）→ 止まって再認識、を 2 cm 以内になるまで繰り返す。歩く前には毎回、移動後の位置で台の箱と全身の衝突を確認する。歩いた距離が誤差を含んでも、止まるたびに測り直すので補正される。横ずれ・向きのずれは直せない（横歩きしない）ので、範囲外なら置き直しを求めて止まる。合計 1.0 m を超える場合も止まる。
+- `--stop-after` を付けた拾うだけの実行では、`--near-m`（展開用の机までの距離）は不要。その場合、展開用の机は Planning Scene に入れない（以前の机が残っていれば警告し、障害物として扱う）。
+- `target_x_m` は手が届く距離として検証した値ではない。A1 で IK が届かなければ、この値を調整する。
 - `--pick-from live` で実行するとき、PICK_PREGRASP の後に角をもう一度認識し、`recheck_tolerance_m`（3 cm）以上動いていたら下ろさない。腕で隠れて見えない場合は `DESCEND UNCHECKED` と入力したときだけ進む。
 - 認識をファイルで渡す場合：`python3 motion/cloth_pick_targets.py` で保存し、`--pick-from results/pick_targets/<時刻>.json`。60 s より古いファイルは拒否する。保存後にロボットを動かさないこと。
-- 調整は `config/spread_walk.yaml` の `pick:` で行う（`clearance_m`、`inset_*`、`approach_m`、`waist_pitch_rad`）。
+- 調整は `config/spread_walk.yaml` の `pick:` で行う（`clearance_m`、`inset_*`、`approach_m`、`waist_pitch_rad`、`approach.*`、`surface.*`）。
 
 ## 4. フェーズB：広げる（布は手に持たせる）
 
@@ -96,17 +99,20 @@ SPREAD のあとの解放は、貼り付けの場合は布を手から外して 
 A と B がそれぞれ成功してから行う。
 
 1. **２回に分けてつなぐ（まずはこちら）**：A4 の終わりで布を持ったまま止める。続けて、`--handover` を付けずにフェーズBのコマンドを `--execute` で実行する。PREPARE が布を持ったまま両手を所定の位置へ動かし、そこから展開を続ける。
-2. **１回で通す**：`--pick-from live --execute`（必要なら `--grasp-mode attached`）。
+2. **１回で通す**：`--pick-from live --approach --execute --near-m <開始時の展開用の机までの実測>`（必要なら `--grasp-mode attached`）。
+   - 近づく間は、展開用の机も指令した歩行距離だけ近づけて衝突を確認する（開ループなので誤差を含む）。LIFT は机の位置に合わせてずらさない。その後の APPROACH 歩行では従来どおり机までの実測を入力するので、そこで距離が合う。
+   - 布の台と展開用の机の配置によっては、歩行の距離が１回の上限（1.0 m）を超えて止まる。その場合は配置を見直す。
 
 ## 6. 異常時（フォールバック）
 
 ### 自動で止まる・拒否する条件
 
-- 起動時：`--near-m` が範囲外、机の横ずれ 0.20 m 超・回転 0.35 rad 超、オプションの組み合わせの誤り、古い・pelvis 座標でない認識ファイル。
+- 起動時：`--near-m` が範囲外（拾う動作がない実行のみ）、机の横ずれ 0.20 m 超・回転 0.35 rad 超、オプションの組み合わせの誤り、古い・pelvis 座標でない認識ファイル。
 - 計画時：作業範囲外、IK が届かない、両手の間隔が布幅を超える、両手の高さの差、経路が直線から 3 cm 以上ずれる、全身衝突、Scene の変化（OMPL は最大３回まで計画し直すが、実行し直すことはない）。
 - 実行前：開始姿勢と `/joint_states` の不一致、古い関節状態、Scene の変化、コントローラの不一致。
 - 実行後：終端が計画とずれる（実機は手首の位置 2 cm・角度 0.15 rad）、歩行中に手が pelvis に対して 4 cm 以上動いた、pelvis の高さが変わった。
 - 認識：角が安定しない、間隔・高さが不自然、下ろす前に布が動いた。
+- 近づく：布が横にずれている・斜め、合計の歩行距離が上限超え、規定回数で目標に入らない、移動後の位置で全身が台の箱（または机）に当たる。
 
 ### 止まった後（`--execute` のとき）
 

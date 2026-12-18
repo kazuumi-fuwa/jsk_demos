@@ -16,7 +16,9 @@ from cloth_pick_stages import (check_grasp_geometry, grasp_points, lift_height, 
 
 SPEC = yaml.safe_load((ROOT / 'config/spread_measured.yaml').read_text())
 WALK = yaml.safe_load((ROOT / 'config/spread_walk.yaml').read_text())
-PICK = load_pick_config(WALK)
+PICK_CONFIGURED = load_pick_config(WALK)
+# Offline: no Planning Scene to put the estimated surface into.
+PICK = {**PICK_CONFIGURED, 'surface': {**PICK_CONFIGURED['surface'], 'estimate': False}}
 HANDS = SPEC['hand_distance']
 # Cloth 0.56 m square on a 0.70 m surface: near edge 0.30 m ahead, pelvis 0.80 m high.
 CORNERS = {'left': [0.30, 0.28, -0.10], 'right': [0.30, -0.28, -0.10]}
@@ -204,3 +206,92 @@ def test_corner_recheck_refuses_moved_cloth():
         assert session.node.asked == ['DESCEND UNCHECKED']
     finally:
         cloth_pick_stages.perceive = original
+
+
+# ------------------------------------------------------------ approach by /cmd_vel
+from cloth_pick_stages import approach_cloth, approach_step, shifted, surface_box  # noqa: E402
+
+APPROACH = PICK['approach']
+
+
+def far(dx):
+    return shifted(CORNERS, -dx)  # cloth dx farther than CORNERS
+
+
+def test_approach_step_is_clamped_and_stops_in_tolerance():
+    target = APPROACH['target_x_m']
+    at_target = shifted(CORNERS, 0.30 - target)
+    assert approach_step(at_target, APPROACH) == 0.0
+    assert approach_step(shifted(at_target, -0.10), APPROACH) == pytest.approx(0.10)
+    assert approach_step(shifted(at_target, -0.80), APPROACH) == pytest.approx(APPROACH['max_step_m'])
+    assert approach_step(shifted(at_target, 0.10), APPROACH) == pytest.approx(-0.10)  # too close: back off
+
+
+@pytest.mark.parametrize('corners,message', [
+    ({'left': [0.6, 0.43, -0.1], 'right': [0.6, -0.13, -0.1]}, 'side'),
+    ({'left': [0.5, 0.28, -0.1], 'right': [0.7, -0.24, -0.1]}, 'rotated'),
+])
+def test_approach_refuses_misalignment(corners, message):
+    with pytest.raises(ValueError, match=message):
+        approach_step(corners, APPROACH)
+
+
+def test_surface_box_covers_cloth_and_reaches_floor():
+    s = PICK_CONFIGURED['surface']
+    box = surface_box(CORNERS, s, 0.56, 0.80)
+    assert box['yaw'] == pytest.approx(0.0)
+    assert box['center'][0] - box['size'][0] / 2 == pytest.approx(0.30 - s['margin_near_m'])
+    assert box['center'][0] + box['size'][0] / 2 == pytest.approx(0.30 + 0.56 + s['margin_far_m'])
+    assert box['size'][1] == pytest.approx(0.56 + 2 * s['margin_side_m'])
+    assert box['center'][2] + box['size'][2] / 2 == pytest.approx(-0.10 - s['gap_m'])
+    assert box['center'][2] - box['size'][2] / 2 == pytest.approx(-0.80)
+
+
+class ApproachSession(FakeSession):
+    def __init__(self, execute, start):
+        super().__init__(execute)
+        self.cfg['no_spread_table'] = True
+        self.walks, self.valid_calls, self.robot_x = [], 0, 0.0
+        self.start = start
+        self.node = FakeNode({})
+
+    def valid(self, state):
+        self.valid_calls += 1
+
+    def script_walk(self, label, distance):
+        self.walks.append(distance)
+        self.robot_x += distance * 0.9  # open loop: 10 % short every time
+
+    def fresh(self):
+        return STATE, {}
+
+
+def patch_scene(monkeypatch, perceive):
+    import cloth_pick_stages
+    monkeypatch.setattr(cloth_pick_stages, 'perceive', perceive)
+    monkeypatch.setattr(cloth_pick_stages, 'update_surface', lambda *a: None)
+
+
+def test_approach_closed_loop_corrects_short_walks(monkeypatch):
+    session = ApproachSession('hardware', far(0.60))
+    patch_scene(monkeypatch, lambda s, p, src, label='': shifted(s.start, s.robot_x))
+    corners = approach_cloth(session, STATE, PICK)
+    mid_x = (corners['left'][0] + corners['right'][0]) / 2
+    assert abs(mid_x - APPROACH['target_x_m']) <= APPROACH['tolerance_m']
+    assert len(session.walks) >= 3 and max(session.walks) <= APPROACH['max_step_m']
+    assert session.valid_calls == len(session.walks)  # body checked before every walk
+
+
+def test_approach_plan_only_simulates_without_walking(monkeypatch):
+    session = ApproachSession(None, far(0.40))
+    patch_scene(monkeypatch, lambda s, p, src, label='': s.start)
+    corners = approach_cloth(session, STATE, PICK)
+    assert session.walks == []
+    assert (corners['left'][0] + corners['right'][0]) / 2 == pytest.approx(APPROACH['target_x_m'], abs=0.021)
+
+
+def test_approach_refuses_too_far(monkeypatch):
+    session = ApproachSession('hardware', far(APPROACH['max_total_m'] + 0.5))
+    patch_scene(monkeypatch, lambda s, p, src, label='': shifted(s.start, s.robot_x))
+    with pytest.raises(ValueError, match='in total'):
+        approach_cloth(session, STATE, PICK)

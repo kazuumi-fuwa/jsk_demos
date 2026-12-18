@@ -54,7 +54,10 @@ def scene_objects(cfg, opt):
     floor.pose.position.z = -cfg['measured_table']['pelvis_height_m'] - .02
     floor.primitives = [SolidPrimitive(type=SolidPrimitive.BOX, dimensions=[5.,5.,.04])]
     floor.primitive_poses = [pose]
-    objects = [floor] + (walk_objects(cfg, opt) if opt else [table_mesh(cfg)])
+    if cfg.get('no_spread_table'):
+        objects = [floor]  # pick-only run without --near-m: the spread table is not modelled
+    else:
+        objects = [floor] + (walk_objects(cfg, opt) if opt else [table_mesh(cfg)])
     if len({o.id for o in objects}) != len(objects):
         raise ValueError('Conflicting collision IDs')
     return objects

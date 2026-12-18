@@ -516,7 +516,13 @@ def run_ros(cfg, targets, return_pose=None, execute=None, controllers=None, loca
                 bad = mismatches(scene, cfg['verified_objects'])
                 if bad:
                     raise RuntimeError(f'Scene geometry changed: {bad}')
-            if cfg.get('measured_table') and cfg['measured_table']['id'] in objects:
+            if cfg.get('no_spread_table') and cfg.get('measured_table') and cfg['measured_table']['id'] in objects:
+                if not getattr(self, 'warned_stale_table', False):
+                    self.warned_stale_table = True
+                    print(f"WARNING: {cfg['measured_table']['id']} is still in the Planning Scene from an earlier "
+                          'run and is treated as an obstacle; remove it in RViz if that table is not there.',
+                          flush=True)
+            elif cfg.get('measured_table') and cfg['measured_table']['id'] in objects:
                 expected=table_mesh(cfg)
                 actual=next(o for o in scene.world.collision_objects if o.id==expected.id)
                 pose=actual.pose; expected_z=joints.get(PELVIS,0.) if actual.header.frame_id=='pelvis_lift_base' else 0.
@@ -608,7 +614,7 @@ def run_ros(cfg, targets, return_pose=None, execute=None, controllers=None, loca
                 if not all(math.isfinite(x) for x in output[side]): raise ValueError('Non-finite FK result')
             return (output,orientations) if include_orientation else output
         def publish_table(self):
-            if cfg.get('measured_table'):
+            if cfg.get('measured_table') and not cfg.get('no_spread_table'):
                 obj=table_mesh(cfg);mesh=obj.meshes[0];marker=Marker();marker.header.frame_id=cfg['frame_id'];marker.header.stamp=self.get_clock().now().to_msg()
                 marker.ns='measured_spread_table';marker.id=0;marker.type=Marker.TRIANGLE_LIST;marker.action=Marker.ADD;marker.pose.orientation.w=1.
                 marker.scale.x=marker.scale.y=marker.scale.z=1.;marker.color.r=.65;marker.color.g=.4;marker.color.b=.2;marker.color.a=.55
