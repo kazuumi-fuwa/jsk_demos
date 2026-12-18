@@ -16,7 +16,18 @@ the Planning Scene is updated and read back before the next stage is planned.
 --pick-from live|PICK_JSON replaces the fixed PREPARE with a perceived two-hand
 pick (motion/cloth_pick_stages.py): PICK_PREGRASP -> PICK_DESCEND -> GRASP (both
 hands close after confirmation) -> PICK_LIFT, then LIFT and the rest as before.
---reach-only stops after PICK_DESCEND (two-hand reach, no grasp).
+
+Phased testing (see LAB_PROCEDURE.md):
+  pick phase    --pick-from live --stop-after PICK_DESCEND|GRASP|PICK_LIFT
+                (--reach-only = --stop-after PICK_DESCEND)
+  spread phase  no --pick-from; the cloth is already held, or --handover lets
+                the operator give it at PREPARE
+  --grasp-mode attached: the operator attaches (tapes) the cloth instead of a
+                finger close; release is a typed confirmation too.
+
+On a failure or Ctrl+C during --execute the active goal is cancelled, walking
+stops, and a recovery menu (HOLD / RELEASE / RETRACE / SAFE POSE) is offered
+(motion/sequence_recovery.py). Nothing moves without a typed confirmation.
 """
 import argparse
 import json
@@ -29,6 +40,37 @@ import yaml
 
 from g1_measured_spread import load_walk
 from g1_spread_cloth import run_ros
+
+
+STOP_CHOICES = ('PICK_DESCEND', 'GRASP', 'PICK_LIFT')
+
+
+def argument_errors(args, walk_opt):
+    """CLI combinations that are refused before ROS is contacted (pure; unit tested)."""
+    errors = []
+    if args.mode == 'hardware' and args.near_m is None:
+        errors.append('Hardware requires --near-m (measured)')
+    if args.nominal_walk and args.mode == 'hardware':
+        errors.append('--nominal-walk is simulation only')
+    if args.reach_only and args.stop_after not in (None, 'PICK_DESCEND'):
+        errors.append('--reach-only conflicts with --stop-after ' + args.stop_after)
+    if (args.reach_only or args.stop_after) and not args.pick_from:
+        errors.append('--reach-only/--stop-after require --pick-from')
+    if args.pick_from and args.return_from:
+        errors.append('--pick-from cannot be combined with --return-from')
+    if args.handover and (args.pick_from or args.return_from):
+        errors.append('--handover is for the spread phase alone (no --pick-from/--return-from)')
+    if args.pick_from not in (None, 'live') and not Path(args.pick_from).is_file():
+        errors.append(f'{args.pick_from} not found')
+    if args.return_from and args.near_m is None:
+        errors.append('--return-from requires the current --near-m')
+    if args.near_m is not None and not args.return_from:
+        tolerance = float(walk_opt.get('initial_near_tolerance_m', 0.15))
+        offset = args.near_m - float(walk_opt['initial_near_m'])
+        if abs(offset) > tolerance:
+            errors.append(f'--near-m {args.near_m:.3f} is {offset:+.3f} m from initial_near_m '
+                          f'{walk_opt["initial_near_m"]:.3f} (allowed ±{tolerance:.2f}); re-position the robot')
+    return errors
 
 
 def main():
@@ -50,42 +92,41 @@ def main():
     p.add_argument('--pick-from', metavar='live|PICK_JSON',
                    help='Grasp the perceived near cloth corners instead of the fixed PREPARE: '
                         '"live" reads /cloth/corners_3d, otherwise a JSON from motion/cloth_pick_targets.py')
-    p.add_argument('--reach-only', action='store_true',
-                   help='With --pick-from: stop after both hands reach the cloth (no grasp, lift or walk)')
+    p.add_argument('--stop-after', choices=STOP_CHOICES,
+                   help='With --pick-from: end the run after this pick stage (phased testing)')
+    p.add_argument('--reach-only', action='store_true', help='Same as --stop-after PICK_DESCEND')
+    p.add_argument('--grasp-mode', choices=['hands', 'attached'], default='hands',
+                   help='hands: close the fingers; attached: the operator attaches (tapes) the cloth')
+    p.add_argument('--handover', action='store_true',
+                   help='Spread phase alone: after PREPARE, grasp/attach the cloth the operator hands over')
     p.add_argument('--return-from', type=Path, metavar='LOG_DIR',
                    help='Only retrace the stage endpoints recorded in LOG_DIR/history.json back to its start pose')
     args = p.parse_args()
 
+    walk_opt = yaml.safe_load(Path(args.walk).read_text())
+    errors = argument_errors(args, walk_opt)
+    if errors:
+        p.error('; '.join(errors))
+    stop_after = 'PICK_DESCEND' if args.reach_only else args.stop_after
     from g1_spread_scene import validate_mode
     validate_mode(args.mode, os.environ)
-    if args.mode == 'hardware' and args.near_m is None:
-        p.error('Hardware requires --near-m (measured)')
-    if args.nominal_walk and args.mode == 'hardware':
-        p.error('--nominal-walk is simulation only')
-    if args.reach_only and not args.pick_from:
-        p.error('--reach-only requires --pick-from')
-    if args.pick_from and args.return_from:
-        p.error('--pick-from cannot be combined with --return-from')
-    if args.pick_from not in (None, 'live') and not Path(args.pick_from).is_file():
-        p.error(f'{args.pick_from} not found')
     history = None
     if args.return_from:
         history = args.return_from / 'history.json'
         if not history.is_file():
             p.error(f'{history} not found')
-    opt_near = yaml.safe_load(Path(args.walk).read_text())['initial_near_m']
-    if args.return_from and args.near_m is None:
-        p.error('--return-from requires the current --near-m')
-    near = args.near_m if args.near_m is not None else opt_near
+    near = args.near_m if args.near_m is not None else walk_opt['initial_near_m']
     execute = args.mode if args.execute else None
     cfg, opt, controllers = load_walk(args.config, args.walk, near, args.y_m, args.yaw_rad, args.mode,
                                       execute, fixed_pelvis=args.mode == 'simulation')
-    pick = None
-    if args.pick_from:
+    pick = pick_config = None
+    if args.pick_from or args.handover:
         from cloth_pick_stages import load_pick_config
-        pick = {'config': load_pick_config(opt), 'source': args.pick_from, 'reach_only': args.reach_only}
-        if pick['config']['surface_object_id']:
-            cfg['required_objects'].append(pick['config']['surface_object_id'])
+        pick_config = load_pick_config(opt)
+    if args.pick_from:
+        pick = {'config': pick_config, 'source': args.pick_from, 'stop_after': stop_after}
+        if pick_config['surface_object_id']:
+            cfg['required_objects'].append(pick_config['surface_object_id'])
     log_dir = args.log_dir or Path('results/sequence_runs') / (
         time.strftime('%Y%m%d-%H%M%S') + f'-{args.mode}' + ('-execute' if execute else '-plan'))
     log_dir.mkdir(parents=True, exist_ok=False)
@@ -93,16 +134,20 @@ def main():
         'argv': sys.argv, 'mode': args.mode, 'execute': bool(execute), 'near_m': near,
         'group': cfg['planning']['group'], 'controllers': controllers,
         'return_from': str(args.return_from) if args.return_from else None,
-        'walk_mode': args.walk_mode, 'pick_from': args.pick_from, 'reach_only': args.reach_only}, indent=2))
+        'walk_mode': args.walk_mode, 'pick_from': args.pick_from, 'stop_after': stop_after,
+        'grasp_mode': args.grasp_mode, 'handover': args.handover}, indent=2))
     if args.pick_from not in (None, 'live'):
         (log_dir / 'pick_targets.json').write_text(Path(args.pick_from).read_text())
     (log_dir / 'walk.yaml').write_text(Path(args.walk).read_text())
     (log_dir / 'measured.yaml').write_text(Path(args.config).read_text())
     cfg['sequence'] = {'log_dir': str(log_dir), 'nominal_walk': args.nominal_walk,
                        'return_from': str(history) if history else None, 'walk': args.walk_mode,
-                       'pick': pick}
-    what = 'RETURN ONLY' if history else (
-        'PICK REACH ONLY' if args.reach_only else 'PICK + SEQUENCE' if pick else 'SEQUENCE')
+                       'pick': pick, 'pick_config': pick_config, 'handover': args.handover,
+                       'grasp_mode': args.grasp_mode,
+                       # Pick and handover start empty-handed; a plain spread phase may hold the cloth.
+                       'holding_at_start': False if (pick or args.handover) else None}
+    what = ('RETURN ONLY' if history else f'PICK until {stop_after}' if stop_after else
+            'PICK + SEQUENCE' if pick else 'SPREAD with HANDOVER' if args.handover else 'SEQUENCE')
     print(f"{(execute or 'PLAN ONLY').upper()} / {what} / "
           f"scene {args.mode} / near {near:.3f} m / walk {args.walk_mode} / log {log_dir}", flush=True)
     run_ros(cfg, {}, walk_stage=(opt, 'SEQUENCE'), execute=execute, controllers=controllers)

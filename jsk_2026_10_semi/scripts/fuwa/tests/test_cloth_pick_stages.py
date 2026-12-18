@@ -127,11 +127,80 @@ def test_run_pick_plan_only_sequence(tmp_path):
     run_pick(session, STATE, {}, PICK, str(path), after_stage=seen.append)
     assert [n for n, _ in session.stages] == ['PICK_PREGRASP', 'PICK_DESCEND', 'PICK_LIFT']
     assert seen == ['PICK_PREGRASP', 'PICK_DESCEND', 'PICK_LIFT']
-    assert {'name': 'GRASP', 'executed': False} in session.records
+    assert {'name': 'GRASP', 'executed': False, 'mode': 'hands'} in session.records
 
 
-def test_reach_only_stops_before_grasp(tmp_path):
+@pytest.mark.parametrize('stop_after,arm,grasped', [
+    ('PICK_DESCEND', ['PICK_PREGRASP', 'PICK_DESCEND'], False),
+    ('GRASP', ['PICK_PREGRASP', 'PICK_DESCEND'], True),
+    ('PICK_LIFT', ['PICK_PREGRASP', 'PICK_DESCEND', 'PICK_LIFT'], True),
+])
+def test_stop_after_each_phase(tmp_path, stop_after, arm, grasped):
     session = FakeSession()
-    run_pick(session, STATE, {}, PICK, str(write_pick(tmp_path, datetime.now(timezone.utc))), reach_only=True)
-    assert [n for n, _ in session.stages] == ['PICK_PREGRASP', 'PICK_DESCEND']
-    assert not any(r['name'] == 'GRASP' for r in session.records)
+    run_pick(session, STATE, {}, PICK, str(write_pick(tmp_path, datetime.now(timezone.utc))),
+             stop_after=stop_after)
+    assert [n for n, _ in session.stages] == arm
+    assert any(r['name'] == 'GRASP' for r in session.records) == grasped
+
+
+def test_unknown_stop_point_is_rejected(tmp_path):
+    with pytest.raises(ValueError, match='stop_after'):
+        run_pick(FakeSession(), STATE, {}, PICK, 'unused', stop_after='LIFT')
+
+
+class FakeNode:
+    def __init__(self, answers):
+        self.answers, self.asked = dict(answers), []
+
+    def confirm(self, phrase):
+        self.asked.append(phrase)
+        return self.answers.get(phrase, False)
+
+
+def executing_session(mode, answers):
+    session = FakeSession(execute='hardware')
+    session.cfg['sequence'] = {'grasp_mode': mode}
+    session.node = FakeNode(answers)
+    session.fresh = lambda: ('fresh', 'waist')
+    return session
+
+
+def test_attached_grasp_needs_only_operator_confirmation():
+    from cloth_pick_stages import grasp_cloth
+    session = executing_session('attached', {'CLOTH ATTACHED': True})
+    assert grasp_cloth(session, STATE, {}, PICK) == ('fresh', 'waist')
+    assert session.node.asked == ['CLOTH ATTACHED'] and session.holding is True
+
+
+def test_attached_grasp_refused_stops_before_lift():
+    from cloth_pick_stages import grasp_cloth
+    session = executing_session('attached', {})
+    with pytest.raises(RuntimeError, match='not confirmed'):
+        grasp_cloth(session, STATE, {}, PICK)
+    assert not getattr(session, 'holding', False)
+
+
+def test_finger_grasp_cancelled_before_any_hand_command():
+    from cloth_pick_stages import grasp_cloth
+    session = executing_session('hands', {})  # GRASP CLOTH not typed
+    with pytest.raises(RuntimeError, match='cancelled'):
+        grasp_cloth(session, STATE, {}, PICK)
+    assert session.node.asked == ['GRASP CLOTH']
+
+
+def test_corner_recheck_refuses_moved_cloth():
+    from cloth_pick_stages import recheck_corners
+    import cloth_pick_stages
+    moved = {s: [x + 0.05, y, z] for s, (x, y, z) in CORNERS.items()}
+    session = executing_session('hands', {})
+    original = cloth_pick_stages.perceive
+    try:
+        cloth_pick_stages.perceive = lambda *a, **k: moved
+        with pytest.raises(ValueError, match='moved'):
+            recheck_corners(session, PICK, CORNERS)
+        cloth_pick_stages.perceive = lambda *a, **k: (_ for _ in ()).throw(RuntimeError('occluded'))
+        with pytest.raises(RuntimeError, match='not re-observed'):
+            recheck_corners(session, PICK, CORNERS)
+        assert session.node.asked == ['DESCEND UNCHECKED']
+    finally:
+        cloth_pick_stages.perceive = original

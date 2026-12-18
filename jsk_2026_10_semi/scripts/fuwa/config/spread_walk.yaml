@@ -1,6 +1,9 @@
 # Isolated mock scene. Distances in metres, waist pitch in radians.
 base: config/spread_measured.yaml
 initial_near_m: 0.96
+# --near-m further than this from initial_near_m is refused (re-position the robot):
+# the fixed arm targets shift with the table, so a large offset is an operator error.
+initial_near_tolerance_m: 0.15
 spacing_m: 0.54
 # Approximate open middle pad, NOT calibrated.
 offsets:
@@ -73,6 +76,7 @@ pick:
   waist_pitch_rad: 0.0    # waist pitch for the pick stages (limits -0.10..0.20)
   min_lift_m: 0.05        # PICK_LIFT (to the LIFT height) must rise at least this much
   max_age_s: 60.0         # reject an older PICK_JSON; the robot must not move in between
+  recheck_tolerance_m: 0.03  # live + execute: corners re-observed after PICK_PREGRASP may move this much
   surface_object_id: null # e.g. pick_surface (must already be in the Planning Scene)
   live:                   # --pick-from live: same checks as motion/cloth_pick_targets.py
     frames: 10

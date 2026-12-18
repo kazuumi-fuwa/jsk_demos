@@ -1,0 +1,162 @@
+# 研究室での実行手順（認識して拾う → 広げる、段階的に検証）
+
+2026-12-18 作成。対象はブランチ `fuwa/pick-to-lift`。**ここに書いたものはすべて実機で未検証**で、確認したのはオフラインのテストだけ。各段階で「計画のみ → 布なしで実行 → 布ありで実行」の順に進め、うまくいかなければその段階で止める。
+
+全体は３つのフェーズに分けて検証し、両方うまくいったら最後につなげる。
+
+```
+フェーズA（拾う）  認識 → PICK_PREGRASP → PICK_DESCEND → GRASP → PICK_LIFT
+フェーズB（広げる）PREPARE →（受け渡し）→ LIFT → 歩行 → LOWER → 歩行 → SPREAD → 解放 → RAISE → 後退 → 安全姿勢
+フェーズC（つなぐ）A を PICK_LIFT まで → そのまま B、または１回で --pick-from live
+```
+
+把持は２通りある。手の開閉でつかめない場合は `--grasp-mode attached` を使い、人が布を手に貼り付ける（テープなど）。この場合、つかむ・離す動作はどちらも確認文字列の入力だけで、指は動かさない。
+
+## 0. 役割と原則
+
+- 操作者（コマンド入力）と監視役（非常停止をすぐ押せる位置）を必ず分ける。
+- 確認文字列は表示されたとおりに入力する。それ以外の入力はキャンセルになり、その時点で止まる。
+- `--execute` を付けなければ PLAN ONLY（ロボットは動かない）。
+- スクリプトはすべて `scripts/fuwa` から実行する（設定ファイルを相対パスで読むため）。
+
+## 1. 準備
+
+```bash
+ssh leus@desktop-73b2
+cd ~/fuwa/jsk_demos
+git fetch origin && git switch fuwa/pick-to-lift && git pull --ff-only
+cd jsk_2026_10_semi/scripts/fuwa
+source tools/setup_environment.bash hardware ~/ros/colcon_ws/install/setup.bash
+```
+
+別端末で起動しておくもの（[SPREAD_EXPERIMENT.md](SPREAD_EXPERIMENT.md) の２章と同じ）：
+
+1. GEAR Sonic 有効の実機 bringup と MoveIt（`use_gear_sonic:=true`）、MoveIt の RViz
+2. 歩行するフェーズ（B・C）だけ：`ros2 service call /gear_sonic_interface/enable_control std_srvs/srv/SetBool "{data: true}"`
+3. 認識するフェーズ（A・C）だけ：認識の一括起動（[README](README.md#認識の一括起動と計画)。`/cloth/corners_3d` もこれで出る）
+   ```bash
+   read -r -p '深度スケール [m/単位]: ' DEPTH_SCALE
+   ros2 launch ./launch/perception.launch.py depth_scale:="$DEPTH_SCALE"
+   ```
+4. 布を置く台（展開用の机とは別の、手が届く台）を RViz の Planning Scene に衝突物として追加し、その ID を `config/spread_walk.yaml` の `pick.surface_object_id` に書く。書かないと事前チェックで WARN になり、計画時に台の有無を確認しない。
+
+## 2. 事前チェック（毎回、各フェーズの直前に）
+
+```bash
+python3 tools/preflight_check.py --mode hardware --phase pick     # A（attached なら --grasp-mode attached）
+python3 tools/preflight_check.py --mode hardware --phase spread   # B
+python3 tools/preflight_check.py --mode hardware --phase full     # C
+python3 tools/preflight_check.py --mode hardware --phase safe     # 安全姿勢だけ使うとき
+```
+
+読み取りだけで、何も指令しない。`READY` 以外（FAIL が１つでもある）なら進まない。結果は `results/preflight/` に保存される。
+
+| 確認項目 | 内容 |
+|---|---|
+| 設定 | 設定ファイル・URDF・安全姿勢（URDF の関節範囲内か）・`pick` 設定 |
+| 環境 | `ROS_DOMAIN_ID=164`、`ROS_LOCALHOST_ONLY` 未設定 |
+| ロボット | `/joint_states` の配信元が１つ、新しい、全関節がある、時刻のずれが 0.5 s 以内 |
+| MoveIt | `/move_action`、`/execute_trajectory`、各サービス、`gear_sonic_controller` の登録 |
+| Scene | `floor` と台の ID がある。現在の姿勢が衝突していない |
+| 制御 | 安全姿勢用の腕アクション、両手のアクション（hands のときは必須）、`/cmd_vel` の購読者（歩行するとき） |
+| カメラ | RGB・深度・CameraInfo が新しい、深度形式、TF（カメラ → pelvis） |
+| 認識 | `/cloth/corners_3d` が新しい、pelvis 座標、把持点まで計算できる |
+
+PASS でも、その動作が安全だという保証にはならない。
+
+## 3. フェーズA：認識して拾う
+
+布を台に置き、ロボットを台の前に立たせる。各段階のあとは必ず「解放 → 安全姿勢」（7章）で戻してから次へ進む。
+
+| 段階 | コマンド（`python3 motion/g1_spread_sequence.py --mode hardware --near-m <実測> ...` に続けて） | 確認すること |
+|---|---|---|
+| A0 認識のみ | （ロボットのコマンドは使わない）`python3 motion/cloth_pick_targets.py` | 角の座標・間隔が実物と合うか（メジャーで測る）。`rqt_image_view` でマスクと角 |
+| A1 計画のみ | `--pick-from live --reach-only` | RViz で両手が角の上 → 角へ下りる経路。台・腕との衝突、腰の動き |
+| A2 両手を伸ばす | `--pick-from live --reach-only --execute` | 布の手前で止まるか。最初は布をどけて、手の高さを測ってもよい |
+| A3 つかむ | `--pick-from live --stop-after GRASP --execute`（貼り付けなら `--grasp-mode attached` を追加） | パッドが角に来ているか。指が台に当たらないか |
+| A4 持ち上げる | `--pick-from live --stop-after PICK_LIFT --execute`（同上） | 布が落ちずに上がるか。両手の間隔で布が張りすぎないか |
+
+- `--near-m` は展開用の机までの距離（PREPARE 以降の基準）。フェーズAでも必須。`initial_near_m` から ±0.15 m を超えると拒否する（ロボットの置き直し）。
+- `--pick-from live` で実行するとき、PICK_PREGRASP の後に角をもう一度認識し、`recheck_tolerance_m`（3 cm）以上動いていたら下ろさない。腕で隠れて見えない場合は `DESCEND UNCHECKED` と入力したときだけ進む。
+- 認識をファイルで渡す場合：`python3 motion/cloth_pick_targets.py` で保存し、`--pick-from results/pick_targets/<時刻>.json`。60 s より古いファイルは拒否する。保存後にロボットを動かさないこと。
+- 調整は `config/spread_walk.yaml` の `pick:` で行う（`clearance_m`、`inset_*`、`approach_m`、`waist_pitch_rad`）。
+
+## 4. フェーズB：広げる（布は手に持たせる）
+
+| 段階 | コマンド（同上に続けて） | 確認すること |
+|---|---|---|
+| B1 計画のみ | （追加なし） | 各区間の経路、歩行の掃引 |
+| B2 布なしで実行 | `--execute` | [SPREAD_EXPERIMENT.md](SPREAD_EXPERIMENT.md) 4.2 と同じ |
+| B3 布ありで実行 | `--execute --handover --grasp-mode attached`（手で握るなら `--grasp-mode hands`） | PREPARE の姿勢で布を渡し、`CLOTH ATTACHED`（hands なら `GRASP CLOTH` → `CLOTH GRASPED`）を入力してから LIFT |
+
+SPREAD のあとの解放は、貼り付けの場合は布を手から外して `HANDS OPEN` を入力する。その後 RAISE → 後退 → 安全姿勢へ進む（4.3 と同じ）。
+
+## 5. フェーズC：つなぐ
+
+A と B がそれぞれ成功してから行う。
+
+1. **２回に分けてつなぐ（まずはこちら）**：A4 の終わりで布を持ったまま止める。続けて、`--handover` を付けずにフェーズBのコマンドを `--execute` で実行する。PREPARE が布を持ったまま両手を所定の位置へ動かし、そこから展開を続ける。
+2. **１回で通す**：`--pick-from live --execute`（必要なら `--grasp-mode attached`）。
+
+## 6. 異常時（フォールバック）
+
+### 自動で止まる・拒否する条件
+
+- 起動時：`--near-m` が範囲外、机の横ずれ 0.20 m 超・回転 0.35 rad 超、オプションの組み合わせの誤り、古い・pelvis 座標でない認識ファイル。
+- 計画時：作業範囲外、IK が届かない、両手の間隔が布幅を超える、両手の高さの差、経路が直線から 3 cm 以上ずれる、全身衝突、Scene の変化（OMPL は最大３回まで計画し直すが、実行し直すことはない）。
+- 実行前：開始姿勢と `/joint_states` の不一致、古い関節状態、Scene の変化、コントローラの不一致。
+- 実行後：終端が計画とずれる（実機は手首の位置 2 cm・角度 0.15 rad）、歩行中に手が pelvis に対して 4 cm 以上動いた、pelvis の高さが変わった。
+- 認識：角が安定しない、間隔・高さが不自然、下ろす前に布が動いた。
+
+### 止まった後（`--execute` のとき）
+
+実行中のゴールはキャンセルされ（応答も待つ）、歩行は速度 0 を送って止まる。ロボットはその姿勢を保つ。`failure.json` を記録フォルダに残し、次のメニューを出す。**自動では何も動かない。**
+
+| 入力 | 動作 |
+|---|---|
+| Enter / `HOLD` | 何もせず終了し、手動コマンドを表示する（既定） |
+| `RELEASE` | 両手を開く（`OPEN BOTH HANDS`）か、貼り付けた布を外す（`CLOTH DETACHED`） |
+| `RETRACE` | 通過した区間の終端を逆にたどって開始姿勢へ戻る（`CLOTH REMOVED` が必要、各区間で計画・確認） |
+| `SAFE POSE` | 安全姿勢へ（経路の衝突検査と `SAFE POSE` の入力が必要） |
+
+`RETRACE` と `SAFE POSE` の前に、机までの現在の実測距離を入力できる（歩行の途中で止まった場合は必ず入力する）。どちらかが失敗しても、メニューに戻ってロボットは止まったまま。Ctrl+C でメニューを抜ける。物理的に危ないと感じたら、メニューより先に非常停止。
+
+### 手動の復帰コマンド
+
+```bash
+python3 motion/g1_hand_control.py --hand left --action open --execute     # --hand right も
+python3 motion/g1_spread_sequence.py --mode hardware --execute --return-from results/sequence_runs/<回> --near-m <実測>
+python3 motion/g1_safe_pose.py --mode hardware --execute
+```
+
+## 7. 各段階の後に戻す手順
+
+1. 布を持っていれば解放する（手を開く／外す）。
+2. 腕が台や机の近くにある場合は、先に `--return-from` で開始姿勢へ戻す（台の近くから安全姿勢へ直接動かすと、経路が台に当たることがある）。
+3. `python3 motion/g1_safe_pose.py --mode hardware`（計画のみ）で衝突検査を確認してから、`--execute`。
+
+### 安全姿勢スクリプト（`motion/g1_safe_pose.py`）について
+
+- 両手を閉じてから、腰と両腕の17関節を関節空間の直線で安全姿勢0へ送る（≥3 s、最大 0.5 rad/s）。MoveIt で計画はしない。
+- 送る前に、その直線経路を現在の Planning Scene で衝突検査する。検査できない場合は `SAFE POSE UNCHECKED` の入力が必要。
+- 検査は Scene が正しい場合にしか意味がない。机の位置が古い・布や他の物体は入っていない、という限界がある。
+- 今回の修正：(1) 中断・タイムアウト時にキャンセルの応答を待って結果を表示する（以前は要求を出すだけで、届いたか不明だった）。(2) 手を閉じている間に腕がずれたら送らない。(3) 中断時のメッセージを「キャンセル済み」と断定しない表現にした。(4) 検査の限界を表示する。
+- 残っている注意点：位置２点だけの軌道なので、始点と終点で速度が急に変わる（コントローラの補間次第）。実機では GEAR Sonic が手首姿勢を追うので、関節の最終誤差は表示だけで判定しない。手を閉じる 0.5 s の間は、指の周りを空けておく。
+
+## 8. 確認文字列（追加分）
+
+| タイミング | 入力 |
+|---|---|
+| 下ろす前に角が見えないとき | `DESCEND UNCHECKED` |
+| 手で握る | `GRASP CLOTH` → 目視で `CLOTH GRASPED` |
+| 貼り付け | `CLOTH ATTACHED` |
+| 復帰メニューで解放 | `OPEN BOTH HANDS` / `CLOTH DETACHED` |
+
+その他（`EXECUTE HARDWARE ...`、`WALK ...`、`HANDS OPEN`、`SAFE POSE` など）は [SPREAD_EXPERIMENT.md](SPREAD_EXPERIMENT.md) 4.2 の表のとおり。
+
+## 9. 未検証・要確認
+
+- 拾う動作の値（`pick:` の全項目、手首の向き、手首からパッドまでのオフセット 0.245 m）は仮の値。台の高さによっては IK が届かない。
+- 指を閉じるときに台と干渉しないか。布の厚みで握れるか。
+- 認識の精度（深度スケール、カメラ → pelvis の較正）。
+- 復帰メニュー・事前チェックの ROS 部分は、ROS のない環境で書いたもので未実行。最初は計画のみ・模擬環境で動作を確かめる。

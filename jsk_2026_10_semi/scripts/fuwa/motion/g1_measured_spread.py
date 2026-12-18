@@ -95,12 +95,20 @@ def make_config(spec,plan):
     return cfg,{name:targets[legacy] for name,legacy in STAGE_MAP.items()},coordinates
 
 
+MAX_TABLE_Y_M = 0.20    # larger lateral offsets: re-align the robot instead
+MAX_TABLE_YAW_RAD = 0.35
+
+
 def set_table_pose(cfg, near, y, yaw):
     table = cfg['measured_table']
     table['near_edge_distance_m'] = finite_number(near, 'near distance', True)
     if y is not None:
         table['table_center_y_m'] = finite_number(y, 'near-edge midpoint y')
+        if abs(table['table_center_y_m']) > MAX_TABLE_Y_M:
+            raise ValueError(f'Table offset y {y:.3f} m above {MAX_TABLE_Y_M} m; re-align the robot')
     table['yaw_rad'] = finite_number(yaw, 'table yaw')
+    if abs(table['yaw_rad']) > MAX_TABLE_YAW_RAD:
+        raise ValueError(f'Table yaw {yaw:.3f} rad above {MAX_TABLE_YAW_RAD} rad; re-align the robot')
 
 
 def walk_solver(cfg, opt):
@@ -303,6 +311,7 @@ class WalkSession:
         self.reviewed = []
         self.records = []
         self.log_dir = Path(log_dir) if log_dir else None
+        self.holding = None  # cloth in the hands: True / False / None (unknown)
 
     def valid(self, sample):
         from moveit_msgs.srv import GetStateValidity
@@ -576,11 +585,16 @@ def run_retreat(session, state, waist):
     back = finite_number(step.get('back_to_m'), 'return.walk_back.back_to_m', True)
     window = stop_window(step)
     if session.execute:
-        print('=== RELEASE: open both hands in a separate terminal, e.g. '
-              'python3 motion/g1_hand_control.py --hand left --action open --execute (and --hand right). '
-              'The cloth must lie free on the table. ===', flush=True)
+        if cfg.get('sequence', {}).get('grasp_mode') == 'attached':
+            print('=== RELEASE: detach the cloth from both hands. '
+                  'The cloth must lie free on the table. ===', flush=True)
+        else:
+            print('=== RELEASE: open both hands in a separate terminal, e.g. '
+                  'python3 motion/g1_hand_control.py --hand left --action open --execute (and --hand right). '
+                  'The cloth must lie free on the table. ===', flush=True)
         if not node.confirm('HANDS OPEN'):
             raise RuntimeError('Hand release not confirmed; stopped holding the cloth')
+        session.holding = False
     near = cfg['measured_table']['near_edge_distance_m']
     target = stationary_target(opt, 'SPREAD', near)
     target[1] += raise_m
@@ -638,10 +652,37 @@ def run_sequence(cfg, node, state, waist, opt, execute):
         'stamp': {'sec': stamp // 10**9, 'nanosec': stamp % 10**9},
         'positions': history[0]['positions']}, indent=2))
     session.record(name='START', grasp_pelvis_m=history[0]['grasp_pelvis_m'])
+    session.holding = seq.get('holding_at_start')
 
     def remember(name):
         history.append(history_entry(node, name, session.last_planned))
         (log_dir / 'history.json').write_text(json.dumps(history, indent=2))
+    try:
+        finished = sequence_steps(session, state, waist, opt, seq, remember)
+    except (Exception, KeyboardInterrupt) as exc:
+        if not execute:
+            raise
+        # Fallback: goals are already cancelled and walking stopped; the operator
+        # chooses HOLD / RELEASE / RETRACE / SAFE POSE (sequence_recovery.py).
+        from sequence_recovery import recover
+        recover(session, history, exc)
+        raise
+    if not execute:
+        # Plan-only runs leave the robot where it is; put the table back too.
+        session.set_table(*initial_table)
+    print(finished, flush=True)
+
+
+PICK_STOP_MESSAGES = {
+    'PICK_DESCEND': 'REACH complete. Both hands are at the cloth; no grasp, lift or walk.',
+    'GRASP': 'GRASP complete. The cloth is held on its surface; not lifted.',
+    'PICK_LIFT': ('PICK complete. The cloth is lifted and held. Next: the spread phase without '
+                  '--pick-from (it starts with PREPARE, holding the cloth), or release + safe pose.'),
+}
+
+
+def sequence_steps(session, state, waist, opt, seq, remember):
+    """The ordered stages of one run. Returns the completion message."""
     pick = seq.get('pick')
     for step in opt['sequence']:
         if 'advance_m' in step:
@@ -651,22 +692,20 @@ def run_sequence(cfg, node, state, waist, opt, execute):
             # Perceived two-hand pick replaces the fixed PREPARE grasp.
             from cloth_pick_stages import run_pick
             state, waist = run_pick(session, state, waist, pick['config'], pick['source'],
-                                    pick['reach_only'], remember)
-            if pick['reach_only']:
-                print('REACH complete. Both hands are at the cloth; no grasp, lift or walk.', flush=True)
-                if not execute:
-                    session.set_table(*initial_table)
-                return
+                                    pick['stop_after'], remember)
+            if pick['stop_after']:
+                return PICK_STOP_MESSAGES[pick['stop_after']]
             continue
         state, waist = session.stage(step['name'], state, waist)
         remember(step['name'])
+        if step['name'] == 'PREPARE' and seq.get('handover'):
+            # Spread phase on its own: the operator gives the cloth at PREPARE.
+            from cloth_pick_stages import grasp_cloth
+            state, waist = grasp_cloth(session, state, waist, seq['pick_config'], label='HANDOVER')
     print('SPREAD complete. Cloth held at the final pose.', flush=True)
     state, waist = run_retreat(session, state, waist)
     run_safe_pose(session, state)
-    if not execute:
-        # Plan-only runs leave the robot where it is; put the table back too.
-        session.set_table(*initial_table)
-    print('SEQUENCE complete', flush=True)
+    return 'SEQUENCE complete'
 
 
 SPREAD_STAGES = ('SPREAD_1', 'SPREAD_2', 'SPREAD_3', 'SPREAD')

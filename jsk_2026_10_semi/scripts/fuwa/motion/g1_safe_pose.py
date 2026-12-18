@@ -132,6 +132,20 @@ class SafePose:
                                  f'{i}/{len(samples)}: {contacts}')
         return len(samples)
 
+    def _cancel(self, handle, label):
+        """Request cancellation and wait for the server to acknowledge it (the
+        request alone may never leave the process if the node is torn down)."""
+        try:
+            response = self._wait(handle.cancel_goal_async(), 3.0, label + ' cancel')
+            if response.goals_canceling:
+                print(f'{label}: cancellation acknowledged; verify the robot stopped', flush=True)
+                return True
+            print(f'{label}: server did not acknowledge cancellation', flush=True)
+        except BaseException as exc:  # includes a second Ctrl+C
+            print(f'{label}: cancellation not confirmed ({exc})', flush=True)
+        print('Cannot confirm the motion stopped: use the physical stop procedure.', flush=True)
+        return False
+
     def _send(self, client, goal, timeout, label):
         if not client.wait_for_server(timeout_sec=5.0):
             raise RuntimeError(f'{label}: action server unavailable')
@@ -141,7 +155,7 @@ class SafePose:
         try:
             result = self._wait(handle.get_result_async(), timeout, label)
         except BaseException:
-            handle.cancel_goal_async()
+            self._cancel(handle, label)
             raise
         if result.result.error_code != 0:
             raise RuntimeError(f'{label} failed: error_code {result.result.error_code} '
@@ -164,6 +178,13 @@ class SafePose:
             goal.trajectory.points = [point]
             self._send(client, goal, h['duration_s'] + 10.0, f'{side} hand close')
 
+    def require_unmoved(self, reference, since, tolerance=.03):
+        now = self.joints()
+        moved = max(abs(now[n] - reference[n]) for n in JOINTS)
+        if moved > tolerance:
+            raise RuntimeError(f'Robot moved {moved:.3f} rad since {since}; nothing sent, run again')
+        return now
+
     def run(self, confirm, full_state=None, allow_unchecked=None):
         """Show, check, confirm, then close hands and move. confirm(phrase) -> bool."""
         current = self.joints()
@@ -178,16 +199,18 @@ class SafePose:
             if not (allow_unchecked or confirm)('SAFE POSE UNCHECKED'):
                 raise RuntimeError('Unchecked safe pose cancelled')
         else:
-            print(f'Joint path collision-free in the current Planning Scene ({checked} samples)', flush=True)
+            print(f'Joint path collision-free in the current Planning Scene ({checked} samples). '
+                  'This is only as good as the scene: the table pose there must match reality '
+                  '(cloth and unmodelled objects are not checked).', flush=True)
         if confirm is None:
             return False
         if not confirm('SAFE POSE'):
             raise RuntimeError('Safe pose cancelled')
-        now = self.joints()
-        if max(abs(now[n] - current[n]) for n in JOINTS) > .03:
-            raise RuntimeError('Robot moved since the safe pose was checked; run again')
+        self.require_unmoved(current, 'the safe pose was checked')
         self.close_hands()
-        goal, duration = arm_goal(self.joints(), self.cfg)
+        # The checked path starts at `current`; refuse if the arms drifted while the hands closed.
+        now = self.require_unmoved(current, 'before the hands closed')
+        goal, duration = arm_goal(now, self.cfg)
         self._send(self.arm, goal, duration + 10.0, 'safe pose')
         final = self.joints()
         error = max(abs(final[n] - self.cfg['positions'][n]) for n in JOINTS)
@@ -254,7 +277,8 @@ if __name__ == '__main__':
     try:
         main()
     except KeyboardInterrupt:
-        print('Interrupted; the active goal was cancelled.', file=sys.stderr)
+        print('Interrupted. A cancellation was requested for any active goal (see the message above); '
+              'verify the robot stopped.', file=sys.stderr)
         sys.exit(130)
     except (ValueError, RuntimeError, OSError, KeyError, yaml.YAMLError) as exc:
         print('ERROR:', exc, file=sys.stderr)

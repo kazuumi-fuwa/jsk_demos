@@ -13,6 +13,7 @@ Unitree G1によるテーブルクロスの認識・把持・展開を目的と�
 
 机上の布の検出から計画確認までの手順は [TABLETOP_REACH.md](TABLETOP_REACH.md) を参照。
 歩行を含むテーブルクロス展開実験の手順は [SPREAD_EXPERIMENT.md](SPREAD_EXPERIMENT.md) を参照。
+認識して拾う → 広げる、を段階的に検証する研究室での手順（事前チェック、異常時の復帰）は [LAB_PROCEDURE.md](LAB_PROCEDURE.md) を参照。
 
 ## 開発環境
 

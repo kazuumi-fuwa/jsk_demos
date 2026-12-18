@@ -104,7 +104,8 @@ PICK_PREGRASP（両手を把持点の `approach_m` 上へ）→ PICK_DESCEND（�
 - 布は**手が届く別の台の上**にある前提。開始時の展開用の机（`initial_near_m` 先）には届かない。その台は自分で Planning Scene に追加し、ID を `surface_object_id` に書くと計画時に存在を必須にできる。
 - 腕の各区間は従来と同じく、計画 → FK・全身衝突・布幅の検査 → RViz → 確認入力 → 実行 → 終端確認、の順で進む。
 - GRASP は `--execute` のときだけ、`GRASP CLOTH` の入力後に両手を閉じ、目視で `CLOTH GRASPED` を入力してから PICK_LIFT へ進む。把持できたかをセンサで判定する機能はない。計画のみのときは表示だけ。
-- `--reach-only` を付けると PICK_DESCEND で止まる（両手を布へ伸ばすだけ。つかむ・持ち上げる・歩く動作はしない）。
+- `--reach-only`（= `--stop-after PICK_DESCEND`）を付けると、両手を布へ伸ばしたところで止まる。`--stop-after GRASP` / `PICK_LIFT` で段階ごとに止められる。手でつかめない場合は `--grasp-mode attached`（人が布を手に貼り付ける）。
+- 段階的な検証手順、事前チェック（`tools/preflight_check.py`）、異常時の復帰メニューは [LAB_PROCEDURE.md](LAB_PROCEDURE.md) を参照。
 
 ```bash
 # 計画のみ：両手を伸ばすところまで

@@ -12,6 +12,12 @@ PICK_PREGRASP -> PICK_DESCEND -> GRASP (both hands close after typed confirmatio
 points are the two pelvis-nearest corners of `/cloth/corners_3d`, moved inward by
 configured insets. Grasp success is operator-confirmed only. Offline geometry tests
 exist; MoveIt and hardware runs have not been performed.
+Phased runs: `--stop-after PICK_DESCEND|GRASP|PICK_LIFT`, `--grasp-mode attached`
+(operator attaches the cloth), `--handover` (spread phase alone). A failed or
+interrupted `--execute` run opens a recovery menu (HOLD / RELEASE / RETRACE /
+SAFE POSE, [sequence_recovery](../scripts/fuwa/motion/sequence_recovery.py)); nothing moves without
+typed confirmation. [preflight_check](../scripts/fuwa/tools/preflight_check.py) is a read-only
+readiness check. Procedure: [LAB_PROCEDURE](../scripts/fuwa/LAB_PROCEDURE.md).
 
 Source-inspection baseline: 2026-11-13. MoveIt clients are implemented; external robot models, controller routing, and physical execution remain unverified. See [architecture](architecture.md) for ROS interfaces and [development](development.md) for planning-only procedures.
 

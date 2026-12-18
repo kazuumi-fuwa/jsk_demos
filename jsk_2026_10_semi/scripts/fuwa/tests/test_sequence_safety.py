@@ -1,0 +1,150 @@
+"""Offline tests: CLI refusals, recovery menu, preflight decisions (no ROS graph)."""
+from argparse import Namespace
+from pathlib import Path
+import sys
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'motion'))
+sys.path.insert(0, str(ROOT / 'tools'))
+from g1_measured_spread import set_table_pose
+from g1_spread_sequence import argument_errors
+from sequence_recovery import available, failure_report, parse_choice, recover
+import preflight_check as pf
+
+WALK = yaml.safe_load((ROOT / 'config/spread_walk.yaml').read_text())
+SPEC = yaml.safe_load((ROOT / 'config/spread_measured.yaml').read_text())
+
+
+def args(**kw):
+    base = dict(mode='hardware', near_m=0.96, nominal_walk=False, reach_only=False, stop_after=None,
+                pick_from=None, return_from=None, handover=False)
+    base.update(kw)
+    return Namespace(**base)
+
+
+# ------------------------------------------------------------ CLI refusals
+def test_valid_phase_commands_pass():
+    assert argument_errors(args(pick_from='live', stop_after='PICK_LIFT'), WALK) == []
+    assert argument_errors(args(handover=True), WALK) == []
+    assert argument_errors(args(), WALK) == []
+
+
+@pytest.mark.parametrize('kw,message', [
+    ({'near_m': None}, 'requires --near-m'),
+    ({'near_m': 1.30}, 're-position'),
+    ({'stop_after': 'GRASP'}, 'require --pick-from'),
+    ({'pick_from': 'live', 'reach_only': True, 'stop_after': 'PICK_LIFT'}, 'conflicts'),
+    ({'pick_from': 'live', 'handover': True}, 'spread phase alone'),
+    ({'pick_from': 'no/such.json'}, 'not found'),
+    ({'nominal_walk': True}, 'simulation only'),
+])
+def test_unreasonable_commands_are_refused(kw, message):
+    assert any(message in e for e in argument_errors(args(**kw), WALK))
+
+
+def test_return_from_skips_initial_distance_window(tmp_path):
+    assert argument_errors(args(return_from=tmp_path, near_m=0.5), WALK) == []
+
+
+def test_table_pose_limits():
+    cfg = {'measured_table': {}}
+    set_table_pose(cfg, 0.9, 0.1, 0.2)
+    with pytest.raises(ValueError, match='re-align'):
+        set_table_pose(cfg, 0.9, 0.3, 0.)
+    with pytest.raises(ValueError, match='re-align'):
+        set_table_pose(cfg, 0.9, 0., 0.5)
+
+
+# ------------------------------------------------------------ recovery
+def test_recovery_options_depend_on_state():
+    assert available(False, 1, False) == ['HOLD', 'SAFE POSE']
+    assert available(None, 3, True) == ['HOLD', 'RELEASE', 'RETRACE', 'SAFE POSE']
+    assert parse_choice('  safe   pose ', available(True, 1, True)) == 'SAFE POSE'
+    assert parse_choice('', ['HOLD']) == 'HOLD'
+    with pytest.raises(ValueError):
+        parse_choice('RETRACE', available(True, 1, True))
+
+
+def test_failure_report_contains_state():
+    try:
+        raise ValueError('Endpoint mismatch')
+    except ValueError as exc:
+        report = failure_report(exc, [{'name': 'LIFT'}], True, None)
+    assert report['error_type'] == 'ValueError' and report['last_record'] == {'name': 'LIFT'}
+    assert report['holding_cloth'] is True
+
+
+class Session:
+    def __init__(self, tmp_path, holding, mode='attached', confirm=True):
+        self.log_dir, self.execute, self.holding = tmp_path, 'hardware', holding
+        self.records = [{'name': 'START'}]
+        self.cfg = {'sequence': {'grasp_mode': mode}}
+        self.node = type('N', (), {'confirm': lambda _self, phrase: confirm})()
+
+    def record(self, **row):
+        self.records.append(row)
+
+
+def test_hold_is_default_and_moves_nothing(tmp_path, capsys):
+    session = Session(tmp_path, True)
+    assert recover(session, [{}], RuntimeError('x'), ask=lambda prompt: '') == []
+    assert (tmp_path / 'failure.json').is_file()
+    assert 'g1_safe_pose.py --mode hardware --execute' in capsys.readouterr().out
+
+
+def test_invalid_choice_reprompts_then_release_attached(tmp_path):
+    answers = iter(['RETRACE', 'release', ''])  # RETRACE not offered with 1 history entry
+    session = Session(tmp_path, True)
+    assert recover(session, [{}], RuntimeError('x'), ask=lambda prompt: next(answers)) == ['RELEASE']
+    assert session.holding is False
+
+
+def test_failed_recovery_step_keeps_menu_open(tmp_path, capsys):
+    answers = iter(['RELEASE', ''])
+    session = Session(tmp_path, True, confirm=False)  # operator does not confirm the detach
+    assert recover(session, [{}], RuntimeError('x'), ask=lambda prompt: next(answers)) == []
+    assert 'failed' in capsys.readouterr().out and session.holding is True
+
+
+def test_no_terminal_means_hold(tmp_path):
+    def ask(prompt):
+        raise RuntimeError('Operator input requires an interactive terminal')
+    assert recover(Session(tmp_path, None), [{}], RuntimeError('x'), ask=ask) == []
+
+
+# ------------------------------------------------------------ preflight decisions
+def test_preflight_phase_needs():
+    assert pf.needs('pick')['perception'] and not pf.needs('pick')['walk']
+    assert pf.needs('spread')['walk'] and not pf.needs('spread')['perception']
+    assert not pf.needs('safe')['planning']
+
+
+def test_preflight_joint_and_stream_checks():
+    assert pf.joint_result(['a', 'b'], ['a', 'c'], [], False)[0] == pf.FAIL
+    assert pf.joint_result(['a'], ['a'], ['h'], True)[0] == pf.FAIL
+    assert pf.joint_result(['a'], ['a'], ['h'], False)[0] == pf.WARN
+    assert pf.publisher_result(2, '/joint_states')[0] == pf.WARN
+    assert pf.publisher_result(0, '/joint_states')[0] == pf.FAIL
+    assert pf.age_result(None, .5, 'x')[0] == pf.FAIL
+    assert pf.age_result(3.0, .5, 'x')[0] == pf.FAIL
+    assert pf.age_result(.1, .5, 'x')[0] == pf.PASS
+    assert pf.depth_format_result('16UC1; compressedDepth png')[0] == pf.PASS
+    assert pf.depth_format_result('16UC1; compressedDepth rvl')[0] == pf.FAIL
+    assert pf.depth_format_result('rgb8; jpeg')[0] == pf.FAIL
+
+
+def test_preflight_corners():
+    corners = [(0.86, 0.28, -0.10), (0.30, 0.28, -0.10), (0.30, -0.28, -0.10), (0.86, -0.28, -0.10)]
+    assert pf.corners_result(corners, 'pelvis', SPEC, WALK)[0] == pf.PASS
+    assert pf.corners_result(corners, 'camera', SPEC, WALK)[0] == pf.FAIL
+    narrow = [(0.86, 0.1, -0.1), (0.30, 0.1, -0.1), (0.30, -0.1, -0.1), (0.86, -0.1, -0.1)]
+    assert pf.corners_result(narrow, 'pelvis', SPEC, WALK)[0] == pf.FAIL
+
+
+def test_preflight_summary():
+    counts, ok = pf.summarize([{'status': pf.PASS}, {'status': pf.WARN}])
+    assert ok and counts[pf.WARN] == 1
+    assert not pf.summarize([{'status': pf.FAIL}])[1]

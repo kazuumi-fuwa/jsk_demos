@@ -30,3 +30,5 @@ calibration_*.local.yaml
 .DS_Store
 # Per-run experiment logs (g1_spread_sequence.py)
 results/sequence_runs/
+# Preflight reports (tools/preflight_check.py)
+results/preflight/

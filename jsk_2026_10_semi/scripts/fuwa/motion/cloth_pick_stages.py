@@ -10,6 +10,13 @@ saved by cloth_pick_targets.py. Every arm stage still goes through
 WalkSession.stage: MoveIt plan, FK/whole-body/cloth-width checks, RViz, typed
 confirmation, ExecuteTrajectory, endpoint check. PLAN ONLY unless --execute.
 
+Phased testing: stop_after ends the pick at PICK_DESCEND (two-hand reach), GRASP
+or PICK_LIFT. grasp_mode 'attached' replaces the finger close by an operator
+attaching (e.g. taping) the cloth to both hands, confirmed by typing.
+With --pick-from live and --execute the corners are perceived again after
+PICK_PREGRASP; if the cloth moved more than recheck_tolerance_m, the descend
+is refused.
+
 The geometry helpers below need no ROS and are unit tested offline. All pick
 values in config/spread_walk.yaml `pick:` are PROVISIONAL (not run on the robot).
 """
@@ -19,7 +26,9 @@ import math
 from pathlib import Path
 
 PICK_STAGES = ('PICK_PREGRASP', 'PICK_DESCEND', 'GRASP', 'PICK_LIFT')
-REACH_STAGES = ('PICK_PREGRASP', 'PICK_DESCEND')
+STOP_POINTS = ('PICK_DESCEND', 'GRASP', 'PICK_LIFT')
+GRASP_MODES = ('hands', 'attached')
+OPEN_POSITIONS = [0.0] * 6
 
 _RANGES = {  # key: (min, max) accepted values, metres / radians / seconds
     'approach_m': (0.03, 0.25),
@@ -29,6 +38,7 @@ _RANGES = {  # key: (min, max) accepted values, metres / radians / seconds
     'waist_pitch_rad': (-0.10, 0.20),
     'max_age_s': (1.0, 600.0),
     'min_lift_m': (0.02, 0.50),
+    'recheck_tolerance_m': (0.005, 0.10),
 }
 
 
@@ -154,14 +164,13 @@ def lift_height(opt):
 
 
 # ---------------------------------------------------------------- ROS side
-def perceive(session, pick, source):
+def perceive(session, pick, source, label='PICK_CORNERS'):
     """Return near corners: live from /cloth/corners_3d, or from a saved JSON."""
     from cloth_pick_targets import collect_pick_targets, limits_from_config
     cfg = session.cfg
     if source != 'live':
         corners, age = load_pick_file(source, pick['max_age_s'])
-        session.record(name='PICK_CORNERS', source=str(source), age_s=round(age, 1),
-                       corners_pelvis_m=corners)
+        session.record(name=label, source=str(source), age_s=round(age, 1), corners_pelvis_m=corners)
         return corners
     live = pick['live']
     limits = limits_from_config({'measured': {'cloth_width_m': cfg['measured_table']['cloth_width_m']},
@@ -169,23 +178,99 @@ def perceive(session, pick, source):
     pair, rejected = collect_pick_targets(session.node, limits, live['frames'], live['max_spread_m'],
                                           live['timeout_s'])
     corners = {side: [float(v) for v in pair[side]] for side in ('left', 'right')}
-    session.record(name='PICK_CORNERS', source='live', frames=live['frames'], rejected_frames=rejected,
+    session.record(name=label, source='live', frames=live['frames'], rejected_frames=rejected,
                    corners_pelvis_m=corners)
     return corners
 
 
-def close_hands(session, pick, safe_pose_config='config/safe_pose.yaml'):
-    """Both hands to pick.hands.positions, reusing the safe-pose hand client."""
+def corner_shift(a, b):
+    """Largest corner displacement [m] between two {'left','right'} observations."""
+    return max(math.dist(a[s], b[s]) for s in ('left', 'right'))
+
+
+def set_hands(session, positions, duration_s, safe_pose_config='config/safe_pose.yaml'):
+    """Both hands to `positions`, reusing the safe-pose hand client (cancels on timeout/Ctrl+C)."""
     from g1_safe_pose import SafePose, load_safe_pose
     cfg = load_safe_pose(safe_pose_config)
-    cfg['hands'] = {**cfg['hands'], **pick['hands'], 'close_first': True}
+    cfg['hands'] = {**cfg['hands'], 'positions': list(positions), 'duration_s': duration_s,
+                    'close_first': True}
     SafePose(session.node, cfg, session.execute, lambda: None).close_hands()
 
 
-def run_pick(session, state, waist, pick, source, reach_only=False, after_stage=None):
-    """Perceive, then PICK_PREGRASP -> PICK_DESCEND [-> GRASP -> PICK_LIFT]. Returns (state, waist)."""
+def grasp_mode(session):
+    return session.cfg.get('sequence', {}).get('grasp_mode', 'hands')
+
+
+def release_cloth(session, duration_s=2.0):
+    """Operator-confirmed release: open both hands, or detach an attached cloth."""
+    node = session.node
+    if grasp_mode(session) == 'attached':
+        print('=== RELEASE: detach the cloth from both hands by hand. ===', flush=True)
+        if not node.confirm('CLOTH DETACHED'):
+            raise RuntimeError('Cloth detach not confirmed')
+    else:
+        print('=== RELEASE: both hands will OPEN. The cloth drops where it is. ===', flush=True)
+        if not node.confirm('OPEN BOTH HANDS'):
+            raise RuntimeError('Hand opening cancelled')
+        set_hands(session, OPEN_POSITIONS, duration_s)
+    session.holding = False
+    session.record(name='RELEASE', mode=grasp_mode(session))
+
+
+def grasp_cloth(session, state, waist, pick, label='GRASP'):
+    """Close both hands (grasp_mode hands) or let the operator attach the cloth."""
+    node, mode = session.node, grasp_mode(session)
+    if not session.execute:
+        what = (f'both hands would close to {pick["hands"]["positions"]} in {pick["hands"]["duration_s"]:.1f} s'
+                if mode == 'hands' else 'the operator would attach the cloth to both hands')
+        print(f'{label} (plan only): {what}', flush=True)
+        session.record(name=label, executed=False, mode=mode)
+        return state, waist
+    if mode == 'attached':
+        print(f'=== {label}: attach (e.g. tape) the cloth corners to both hands now. Keep clear of the '
+              'arms; nothing moves until you confirm. ===', flush=True)
+        if not node.confirm('CLOTH ATTACHED'):
+            raise RuntimeError('Cloth attachment not confirmed; stopped before lifting')
+    else:
+        print(f'=== {label}: both hands close on the cloth. Check that the pads are at the corners '
+              'and nothing else is between the fingers. ===', flush=True)
+        if not node.confirm('GRASP CLOTH'):
+            raise RuntimeError('Grasp cancelled; hands open at the cloth')
+        session.holding = True  # fingers may be closed even if a later step fails
+        set_hands(session, pick['hands']['positions'], pick['hands']['duration_s'])
+        if not node.confirm('CLOTH GRASPED'):
+            raise RuntimeError('Grasp not confirmed by the operator; stopped before lifting')
+    session.holding = True
+    # Finger joints changed: plan the next stage from a fresh state, not the old one.
+    state, waist = session.fresh()
+    session.record(name=label, executed=True, mode=mode)
+    return state, waist
+
+
+def recheck_corners(session, pick, corners):
+    """After PICK_PREGRASP (live, executing): refuse to descend if the cloth moved."""
+    try:
+        again = perceive(session, pick, 'live', label='PICK_RECHECK')
+    except (RuntimeError, ValueError) as exc:
+        print(f'Corner recheck failed ({exc}); the arms may hide the cloth.', flush=True)
+        if not session.node.confirm('DESCEND UNCHECKED'):
+            raise RuntimeError('Descend cancelled: corners not re-observed') from exc
+        session.record(name='PICK_RECHECK', skipped_by_operator=True)
+        return
+    shift = corner_shift(corners, again)
+    if shift > pick['recheck_tolerance_m']:
+        raise ValueError(f'Cloth corners moved {shift:.3f} m since perception '
+                         f'(limit {pick["recheck_tolerance_m"]:.3f}); descend refused, perceive again')
+    print(f'Corner recheck: moved {shift:.3f} m (limit {pick["recheck_tolerance_m"]:.3f})', flush=True)
+
+
+def run_pick(session, state, waist, pick, source, stop_after=None, after_stage=None):
+    """Perceive, then PICK_PREGRASP -> PICK_DESCEND [-> GRASP -> PICK_LIFT]. Returns (state, waist).
+    stop_after: None (all) or one of STOP_POINTS."""
     from g1_measured_spread import joint_values
-    cfg, node = session.cfg, session.node
+    if stop_after not in (None, *STOP_POINTS):
+        raise ValueError(f'stop_after must be one of {STOP_POINTS}')
+    cfg = session.cfg
     t = cfg['measured_table']
     corners = perceive(session, pick, source)
     grasp = grasp_points(corners, pick)
@@ -196,33 +281,15 @@ def run_pick(session, state, waist, pick, source, reach_only=False, after_stage=
     print(f'PICK: grasp points {json.dumps(grasp)} (spacing {spacing:.3f} m)', flush=True)
     target = [None, None, pick['waist_pitch_rad']]
     for name, points in stages:
-        if reach_only and name not in REACH_STAGES:
-            break
         if name == 'GRASP':
             state, waist = grasp_cloth(session, state, waist, pick)
-            continue
-        joints, goals = session.solve(joint_values(state), target, points=points)
-        state, waist = session.stage(name, state, waist, joints=joints, goals=goals)
-        if after_stage:
-            after_stage(name)
-    return state, waist
-
-
-def grasp_cloth(session, state, waist, pick):
-    node = session.node
-    if not session.execute:
-        print('GRASP (plan only): both hands would close to '
-              f'{pick["hands"]["positions"]} in {pick["hands"]["duration_s"]:.1f} s', flush=True)
-        session.record(name='GRASP', executed=False)
-        return state, waist
-    print('=== GRASP: both hands close on the cloth. Check that the pads are at the corners '
-          'and nothing else is between the fingers. ===', flush=True)
-    if not node.confirm('GRASP CLOTH'):
-        raise RuntimeError('Grasp cancelled; hands open at the cloth')
-    close_hands(session, pick)
-    if not node.confirm('CLOTH GRASPED'):
-        raise RuntimeError('Grasp not confirmed by the operator; stopped before PICK_LIFT')
-    # Finger joints changed: plan the next stage from a fresh state, not the old one.
-    state, waist = session.fresh()
-    session.record(name='GRASP', executed=True)
+        else:
+            if name == 'PICK_DESCEND' and source == 'live' and session.execute:
+                recheck_corners(session, pick, corners)
+            joints, goals = session.solve(joint_values(state), target, points=points)
+            state, waist = session.stage(name, state, waist, joints=joints, goals=goals)
+            if after_stage:
+                after_stage(name)
+        if name == stop_after:
+            break
     return state, waist
