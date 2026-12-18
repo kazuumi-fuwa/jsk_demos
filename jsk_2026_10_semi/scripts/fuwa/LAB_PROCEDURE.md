@@ -1,6 +1,6 @@
 # 研究室での実行手順（認識して拾う → 広げる、段階的に検証）
 
-2026-12-18 作成。対象はブランチ `fuwa/pick-to-lift`。**ここに書いたものはすべて実機で未検証**で、確認したのはオフラインのテストだけ。各段階で「計画のみ → 布なしで実行 → 布ありで実行」の順に進め、うまくいかなければその段階で止める。
+2026-12-18 作成。対象はブランチ `fuwa/code-cleanup`（`kazuumi-fuwa/jsk_demos`）。**ここに書いたものはすべて実機で未検証**で、確認したのはオフラインのテストだけ。各段階で「計画のみ → 布なしで実行 → 布ありで実行」の順に進め、うまくいかなければその段階で止める。
 
 全体は３つのフェーズに分けて検証し、両方うまくいったら最後につなげる。
 
@@ -21,13 +21,25 @@
 
 ## 1. 準備
 
+このブランチは個人の fork（`https://github.com/kazuumi-fuwa/jsk_demos`）にだけある。研究室PCの `origin` は本家（jsk-ros-pkg）なので、`origin` から pull しても取れない（「最新」と表示されるだけ）。fork はリモート名 `kazuumi-fuwa` で登録して使う。
+
 ```bash
 ssh leus@desktop-73b2
 cd ~/fuwa/jsk_demos
-git fetch origin && git switch fuwa/pick-to-lift && git pull --ff-only
+git remote -v        # kazuumi-fuwa がなければ下の行で登録する（初回だけ）
+git remote add kazuumi-fuwa https://github.com/kazuumi-fuwa/jsk_demos
+git fetch kazuumi-fuwa
+git switch fuwa/code-cleanup
+git branch -u kazuumi-fuwa/fuwa/code-cleanup     # 追跡先を fork にする（初回だけ）
+git pull --ff-only
+git status -sb       # 1行目が "## fuwa/code-cleanup...kazuumi-fuwa/fuwa/code-cleanup" で、behind/ahead がなければ最新
 cd jsk_2026_10_semi/scripts/fuwa
 source tools/setup_environment.bash hardware ~/ros/colcon_ws/install/setup.bash
 ```
+
+- 研究室PCに `fuwa/code-cleanup` がまだないときは、`git switch` と `git branch -u` の２行の代わりに `git switch -c fuwa/code-cleanup --track kazuumi-fuwa/fuwa/code-cleanup`。
+- `git status -sb` に `ahead` や `diverged` が出たら、研究室PCにしかないコミットがある。`git log --oneline kazuumi-fuwa/fuwa/code-cleanup..HEAD` で中身を見るまで reset しない。
+- `??` の未追跡ファイル（実験データ、エディタの一時ファイル）は pull の妨げにならない。
 
 別端末で起動しておくもの（[SPREAD_EXPERIMENT.md](SPREAD_EXPERIMENT.md) の２章と同じ）：
 
