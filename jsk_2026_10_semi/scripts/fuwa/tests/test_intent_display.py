@@ -126,7 +126,7 @@ def test_close_leaves_only_grey_idle_text(msgs):
     assert last[0].action == Marker.DELETEALL
     rest = last[1:]
     assert len(rest) == 1 and rest[0].type == Marker.TEXT_VIEW_FACING
-    assert rest[0].text.startswith('IDLE | last run: ABORTED at S ')
+    assert rest[0].text.startswith('IDLE_|_last_run:_ABORTED_at_S_')
     assert (rest[0].color.r, rest[0].color.g, rest[0].color.b) == pytest.approx(STATES['IDLE'][:3])
     assert rest[0].header.frame_id == 'pelvis' and rest[0].lifetime.sec == 0
     import json
@@ -159,3 +159,33 @@ def test_execution_timer_reports_lag_and_is_removed(msgs):
     d.end_execution(True, 'LIFT 1/1')
     assert node.timers == []
     assert json.loads(node.pubs['/fuwa/intent/status'].sent[-1].data)['state'] == 'CHECKING'
+
+
+def test_walk_overlay_labels_the_walk_confirmation():
+    """The walk confirmation that follows must show the walk stage, not the last arm stage."""
+    from types import SimpleNamespace
+    from g1_measured_spread import WalkSession
+    calls = []
+    intent = SimpleNamespace(walk=lambda *a: calls.append(('walk',) + a),
+                             status=lambda *a: calls.append(('status',) + a))
+    session = object.__new__(WalkSession)
+    session.node = SimpleNamespace(stage='LIFT 1/1', intent=intent)
+    session.cfg = {'measured_table': {'table_front_width_m': 1.2, 'table_rear_width_m': 1.0,
+                                      'pelvis_height_m': .8}}
+    session.show_walk({'name': 'APPROACH'}, .96, .39, (-.03, .01))
+    assert session.node.stage == 'APPROACH'
+    assert calls[0][:2] == ('walk', 'APPROACH') and calls[1][1:3] == ('APPROACH', 'WALKING')
+    # Display problems never reach the walk itself.
+    session.node.intent = SimpleNamespace(walk=None, status=None)
+    session.show_walk({'name': 'DRAW'}, .39, .11, (-.03, .01))
+
+
+def test_marker_text_and_accepted_status():
+    from intent_display import accepted_status, marker_text
+    assert marker_text('LIFT 1/1 | WAITING | type: EXECUTE HARDWARE LIFT 1/1') == \
+        'LIFT_1/1_|_WAITING\ntype:_EXECUTE_HARDWARE_LIFT_1/1'
+    assert marker_text('LIFT 1/1 | PLANNED') == 'LIFT_1/1_|_PLANNED'
+    assert accepted_status('WALK APPROACH 0.570 m') == ('WALKING', 'walking: APPROACH 0.570 m')
+    assert accepted_status('SAFE POSE')[0] == 'EXECUTING'
+    assert accepted_status('EXECUTE HARDWARE LIFT 1/1') == ('EXECUTING', 'starting')
+    assert accepted_status('HANDS OPEN') == ('DONE', 'accepted: HANDS OPEN')

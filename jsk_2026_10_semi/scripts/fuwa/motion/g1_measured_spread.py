@@ -475,6 +475,8 @@ class WalkSession:
 
     def show_walk(self, step, near, nominal, window):
         try:
+            # Display label only: the walk confirmation that follows shows this stage, not the last arm stage.
+            self.node.stage = step['name']
             t = self.cfg['measured_table']
             self.show('walk', step['name'], near - nominal, near, nominal, window,
                       max(t['table_front_width_m'], t['table_rear_width_m']) / 2, -t['pelvis_height_m'])
@@ -816,6 +818,13 @@ def run_sequence(cfg, node, state, waist, opt, execute):
         # Fallback: goals are already cancelled and walking stopped; the operator
         # chooses HOLD / RELEASE / RETRACE / SAFE POSE (sequence_recovery.py).
         from sequence_recovery import recover
+        # Display only: drop the stale plan and say the run stopped and waits in the terminal menu.
+        try: node.clear_planned_path()
+        except Exception: pass
+        session.show('clear', 'intent/arm')
+        session.show('clear', 'intent/walk')
+        session.show('status', getattr(node, 'stage', ''), 'ABORTED',
+                     f'STOPPED ({type(exc).__name__}) - recovery menu in terminal')
         recover(session, history, exc)
         raise
     if not execute:
