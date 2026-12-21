@@ -464,13 +464,27 @@ def run_ros(cfg, targets, return_pose=None, execute=None, controllers=None, loca
     from visualization_msgs.msg import Marker
     from g1_reach_cloth_corner import CornerReach
     from cloth_reach_checks import check_start_state
+    from intent_display import IntentDisplay
 
     class SpreadPlanner(Node):
         wait = CornerReach.wait
         cancel = CornerReach.cancel
         action = CornerReach.action
-        confirm = CornerReach.confirm
-        execute_plan = CornerReach.execute_plan
+        def confirm(self, phrase):
+            # Display only: the wrapped confirm decides, its result is returned unchanged.
+            self.intent.status(self.stage, 'WAITING', 'type: ' + phrase)
+            result = CornerReach.confirm(self, phrase)
+            if not result: self.intent.status(self.stage, 'ABORTED', 'cancelled: ' + phrase)
+            return result
+        def execute_plan(self, plan):
+            self.intent.begin_execution(self.stage, plan, lambda: {k: v[0] for k, v in self.joints.items()})
+            done = False
+            try:
+                result = CornerReach.execute_plan(self, plan)
+                done = True
+                return result
+            finally:
+                self.intent.end_execution(done, self.stage)
         def scene_snapshot(self):
             # Unrelated TF trees (viewers, cameras, odometry) also appear in
             # fixed_frame_transforms. Keep only frames collision geometry uses.
@@ -485,6 +499,8 @@ def run_ros(cfg, targets, return_pose=None, execute=None, controllers=None, loca
         def __init__(self):
             super().__init__('g1_spread_cloth')
             self.joints = {}
+            self.stage = ''
+            self.intent = IntentDisplay(self, cfg['frame_id'])
             self.args = SimpleNamespace(required_objects=cfg['required_objects'], controllers=controllers, execution_timeout=600.0)
             self.create_subscription(JointState, '/joint_states', self.on_joints, qos_profile_sensor_data)
             self.planner = ActionClient(self, MoveGroup, '/move_action')
@@ -620,17 +636,39 @@ def run_ros(cfg, targets, return_pose=None, execute=None, controllers=None, loca
                 marker.scale.x=marker.scale.y=marker.scale.z=1.;marker.color.r=.65;marker.color.g=.4;marker.color.b=.2;marker.color.a=.55
                 marker.points=[mesh.vertices[index] for triangle in mesh.triangles for index in triangle.vertex_indices]
                 self.table_marker.publish(marker)
+        def show_intent(self, name, plans):
+            # Display only; any failure here is swallowed and never reaches the caller.
+            try:
+                self.stage = name
+                start, goals, paths = {}, {}, {'left': [], 'right': []}
+                try:
+                    from g1_plan_approach import chained_start
+                    start, goals = self.fk(plans[-1].trajectory_start), self.fk(chained_start(plans[-1]))
+                    states = list(sampled_states(plans[-1], cfg.get('path_check', {}).get('max_joint_step_rad', .1)))
+                    picks = sorted({round(i * (len(states) - 1) / 14) for i in range(15)}) if len(states) > 15 else range(len(states))
+                    for i in picks:
+                        point = self.fk(states[i])
+                        for side in paths: paths[side].append(point[side])
+                except Exception as exc:
+                    paths = {'left': [], 'right': []}
+                    self.get_logger().warn(f'Intent display: no path ({exc!r})')
+                self.intent.arm(name, start, goals, paths)
+                self.intent.status(name, 'PLANNED')
+            except Exception as exc:
+                self.get_logger().warn(f'Intent display failed ({exc!r})')
         def publish(self, name, plans):
             msg = DisplayTrajectory()
             msg.model_id = 'g1'
             msg.trajectory_start = plans[0].trajectory_start
             msg.trajectory = [x.planned_trajectory for x in plans]
             self.display.publish(msg);self.publish_table()
+            self.show_intent(name, plans)
             self.get_logger().info(f'{name}: published {len(plans)} chained stages; inspect RViz')
             for _ in range(10): rclpy.spin_once(self, timeout_sec=.05)
     rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
     previous_signal = signal.signal(signal.SIGINT, signal.default_int_handler)
     node = SpreadPlanner()
+    outcome = 'DONE'
     try:
         if not node.planner.wait_for_server(timeout_sec=5.0):
             raise RuntimeError('/move_action unavailable')
@@ -708,7 +746,14 @@ def run_ros(cfg, targets, return_pose=None, execute=None, controllers=None, loca
             plan_stages(cfg, targets, start, waist, node.plan_one, node.publish)
         deadline = time.monotonic() + 2
         while time.monotonic() < deadline: rclpy.spin_once(node, timeout_sec=.05)
+    except BaseException:
+        outcome = 'ABORTED'
+        raise
     finally:
+        try:
+            node.intent.close(node.stage, outcome)
+            for _ in range(6): rclpy.spin_once(node, timeout_sec=.05)
+        except Exception: pass
         node.destroy_node()
         if rclpy.ok(): rclpy.shutdown()
         signal.signal(signal.SIGINT, previous_signal)

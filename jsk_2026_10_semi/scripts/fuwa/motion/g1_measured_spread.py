@@ -435,6 +435,7 @@ class WalkSession:
                       errors['grasp_error_m'] <= cfg['planning']['position_tolerance'])
             if ok:
                 print('Endpoint verified ' + ', '.join(f'{k} {v:.4f}' for k, v in errors.items()), flush=True)
+                self.show('status', getattr(self.node, 'stage', ''), 'DONE', f'grasp error {errors["grasp_error_m"]:.3f} m')
                 return state, waist, errors
             if time.monotonic() >= deadline:
                 raise ValueError(f'Endpoint mismatch {errors}; check the actual posture before replanning')
@@ -461,6 +462,23 @@ class WalkSession:
             self.set_table(round(start + (end - start) * i / count, 9), y, yaw, once)
             self.valid(state)
         print(f'Walk sweep {start:.3f} -> {end:.3f} m: {count} samples valid', flush=True)
+
+    def show(self, method, *args):
+        """Display only: never raises, does nothing without an IntentDisplay on the node."""
+        try:
+            intent = getattr(self.node, 'intent', None)
+            if intent is not None: getattr(intent, method)(*args)
+        except Exception: pass
+
+    def show_walk(self, step, near, nominal, window):
+        try:
+            t = self.cfg['measured_table']
+            self.show('walk', step['name'], near - nominal, near, nominal, window,
+                      max(t['table_front_width_m'], t['table_rear_width_m']) / 2, -t['pelvis_height_m'])
+            self.show('status', step['name'], 'WALKING',
+                      f'{abs(near - nominal):.3f} m {"forward" if near > nominal else "BACKWARD"}, '
+                      f'near edge -> {nominal:.3f} m (allowed {nominal+window[0]:.3f}..{nominal+window[1]:.3f})')
+        except Exception: pass
 
     def script_walk(self, label, distance):
         """Confirmed open-loop /cmd_vel walk (g1_base_walk). Hardware needs a GEAR Sonic subscriber."""
@@ -490,6 +508,7 @@ class WalkSession:
         self.sweep(state, near, nominal + (window[0] if forward else window[1]))
         hardware_walk = self.execute == 'hardware'
         script_walk = self.execute and self.cfg.get('sequence', {}).get('walk') == 'script'
+        self.show_walk(step, near, nominal, window)
         if script_walk:
             print(f'=== WALK {step["name"]} by script: {abs(near - nominal):.3f} m '
                   f'{"forward" if forward else "BACKWARD"} on /cmd_vel (open loop) until the near edge is '
@@ -521,6 +540,7 @@ class WalkSession:
                     # Outside the window: walk the remaining difference, then measure again.
                     self.script_walk(step['name'] + ' CORRECTION', correction)
         self.set_table(near_new, y_new, yaw_new)
+        self.show('clear', 'intent/walk')
         node.scene_before = node.scene_snapshot()
         if self.execute:
             state, waist = self.fresh()
