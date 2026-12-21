@@ -59,6 +59,14 @@ Visualization Manager:
         Depth: 1
         Durability Policy: Transient Local
         Reliability Policy: Reliable
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Simulated room (simulation/mock_world.py only)
+      Enabled: true
+      Topic:
+        Value: /fuwa/mock/markers
+        Depth: 1
+        Durability Policy: Volatile
+        Reliability Policy: Reliable
     - Class: rviz_default_plugins/Marker
       Name: Measured table marker
       Enabled: true

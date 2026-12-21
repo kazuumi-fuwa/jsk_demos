@@ -65,9 +65,13 @@ def manual_help(log_dir, mode):
 
 def update_table(session, ask):
     """The table pose may be stale (e.g. a walk was interrupted): let the operator re-measure."""
-    from g1_measured_spread import parse_table_input
+    from g1_measured_spread import MAX_TABLE_YAW_RAD, MAX_TABLE_Y_M, parse_table_input
     t = session.cfg['measured_table']
     near, y, yaw = t['near_edge_distance_m'], t['table_center_y_m'], t.get('yaw_rad', 0.)
+    if abs(y) > MAX_TABLE_Y_M or abs(yaw) > MAX_TABLE_YAW_RAD:
+        print('WARNING: the robot does not face the table (--fetch). The collision check uses the table and '
+              'stand where the commanded motion predicts them; compare with RViz.', flush=True)
+        return
     text = ask(f'Current measured near_m [y_m [yaw_rad]] of the table (Enter keeps {near:.3f} m):')
     if text:
         near, y, yaw = parse_table_input(text, near, y, yaw, True, (-1., 1.))
@@ -92,7 +96,7 @@ def recover(session, history, exc, ask=None):
     while True:
         options = available(getattr(session, 'holding', None), len(history), bool(session.records))
         try:
-            text = ask('Recovery: ' + ' / '.join(options) + ' (Enter = HOLD):')
+            text = ask('Recovery: ' + ' / '.join(options) + ' (Enter = HOLD; short: open / back / safe):')
         except RuntimeError as err:  # no terminal / ROS down: never move
             print(f'No recovery input ({err}).', flush=True)
             text = 'HOLD'

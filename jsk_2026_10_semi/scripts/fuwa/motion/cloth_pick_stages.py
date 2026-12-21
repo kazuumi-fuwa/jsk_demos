@@ -172,10 +172,14 @@ def pick_targets(grasp, pick, lift_height_m, pelvis_height_m):
     if lift_z - top < pick['min_lift_m']:
         raise ValueError(f'LIFT height {lift_height_m:.3f} m is only {lift_z - top:.3f} m above the grasp '
                          f'(need {pick["min_lift_m"]:.3f}); the cloth surface is too high for this sequence')
+    # A long lift in one joint-space motion bends away from the straight line (path_check allows 3 cm).
+    middle = ([('PICK_LIFT_MID', {side: [xyz[0], xyz[1], (xyz[2] + lift_z) / 2] for side, xyz in grasp.items()})]
+              if lift_z - top > .20 else [])
     return [
         ('PICK_PREGRASP', raised(grasp, pick['approach_m'])),
         ('PICK_DESCEND', grasp),
         ('GRASP', None),
+        *middle,
         ('PICK_LIFT', {side: [xyz[0], xyz[1], lift_z] for side, xyz in grasp.items()}),
     ]
 
@@ -304,6 +308,7 @@ def grasp_cloth(session, state, waist, pick, label='GRASP'):
         print(f'{label} (plan only): {what}', flush=True)
         session.record(name=label, executed=False, mode=mode)
         return state, waist
+    node.stage = label
     if mode == 'attached':
         print(f'=== {label}: attach (e.g. tape) the cloth corners to both hands now. Keep clear of the '
               'arms; nothing moves until you confirm. ===', flush=True)
@@ -344,10 +349,9 @@ def recheck_corners(session, pick, corners):
 
 def apply_surface(session, box, surface):
     """Add/replace the estimated pick surface box in the Planning Scene and read it back."""
-    from geometry_msgs.msg import Pose
-    from moveit_msgs.msg import CollisionObject, PlanningSceneComponents
+    from moveit_msgs.msg import PlanningSceneComponents
     from moveit_msgs.srv import ApplyPlanningScene, GetPlanningScene
-    from shape_msgs.msg import SolidPrimitive
+    from g1_spread_scene import box_object
     node, cfg = session.node, session.cfg
     if session.execute == 'hardware' or cfg.get('walk_scene') == 'hardware':
         if not getattr(session, 'surface_approved', False):
@@ -356,14 +360,12 @@ def apply_surface(session, box, surface):
             if not node.confirm('UPDATE HARDWARE SCENE'):
                 raise RuntimeError('Pick surface update cancelled')
             session.surface_approved = True
-    obj = CollisionObject()
-    obj.id, obj.header.frame_id, obj.operation = surface['id'], 'pelvis', CollisionObject.ADD
-    obj.pose.orientation.w = 1.
-    pose = Pose()
-    pose.position.x, pose.position.y, pose.position.z = box['center']
-    pose.orientation.z, pose.orientation.w = math.sin(box['yaw'] / 2), math.cos(box['yaw'] / 2)
-    obj.primitives = [SolidPrimitive(type=SolidPrimitive.BOX, dimensions=list(box['size']))]
-    obj.primitive_poses = [pose]
+    if 'stand_box' in cfg:   # --fetch: part of the world that moves with every walk and turn
+        cfg['stand_box'] = {'id': surface['id'], **box}
+        session.sync_world(lambda _: True)
+        session.record(name='PICK_SURFACE', **box)
+        return
+    obj = box_object({'id': surface['id'], **box})
 
     def call(kind, name, request):
         client = node.create_client(kind, name)
@@ -395,13 +397,15 @@ def update_surface(session, pick, corners):
                       pick['surface'])
 
 
-def approach_cloth(session, state, pick):
+def approach_cloth(session, state, pick, corners=None):
     """Walk by /cmd_vel until the cloth is at approach.target_x_m, re-perceiving after
     every step. Plan only: the walk is simulated by shifting the corners.
     Returns the corners as seen from the final pose."""
     a = pick['approach']
     has_table = not session.cfg.get('no_spread_table')
-    corners = perceive(session, pick, 'live', label='APPROACH_CORNERS')
+    fetch = session.cfg.get('sequence', {}).get('fetch')
+    if corners is None:
+        corners = perceive(session, pick, 'live', label='APPROACH_CORNERS')
     walked = 0.
     for i in range(1, a['max_iterations'] + 1):
         step = approach_step(corners, a)
@@ -415,12 +419,17 @@ def approach_cloth(session, state, pick):
             raise ValueError(f'Approach would walk {walked + step:+.3f} m in total (limit {a["max_total_m"]:.2f}); '
                              'place the robot closer to the cloth')
         # Whole-body clearance at the predicted pose, before any walking.
-        if has_table:
+        label = f'PICK_APPROACH_{i}'
+        session.node.stage = label
+        if fetch:
+            from fetch_cloth import sweep
+            update_surface(session, pick, corners)
+            sweep(session, state, forward=step)
+        elif has_table:
             near = session.cfg['measured_table']['near_edge_distance_m']
             session.sweep(state, near, near - step)
         update_surface(session, pick, shifted(corners, step))
         session.valid(state)
-        label = f'PICK_APPROACH_{i}'
         if not session.execute:
             print(f'{label} (plan only): would walk {step:+.3f} m on /cmd_vel', flush=True)
             corners, walked = shifted(corners, step), walked + step

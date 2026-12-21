@@ -60,6 +60,8 @@ def argument_errors(args, walk_opt):
         errors.append('--near-m camera is hardware only (the mock scene has no camera)')
     if camera and args.return_from:
         errors.append('--return-from needs a measured --near-m; the cloth may cover the table edges')
+    if getattr(args, 'fetch', False) and (args.handover or args.return_from or args.pick_from not in (None, 'live')):
+        errors.append('--fetch picks the cloth itself (no --handover, --return-from or saved PICK_JSON)')
     pick_only = bool(args.pick_from and (args.stop_after or args.reach_only))
     approach = getattr(args, 'approach', False)
     if args.mode == 'hardware' and args.near_m is None and not pick_only:
@@ -110,8 +112,7 @@ def camera_near(args, walk_opt):
     print(f'Camera: {seen["text"]}', flush=True)
     if not seen['offer']:
         raise RuntimeError('No usable camera distance; measure with a tape and pass --near-m <metres>')
-    phrase = f'USE CAMERA NEAR {seen["near_m"]:.3f}'
-    if input(f'Compare with a tape measure. Type {phrase!r} to use it, anything else cancels: ').strip() != phrase:
+    if input(f'Type \'cam\' to use {seen["near_m"]:.3f} m, anything else cancels: ').strip().lower() != 'cam':
         raise RuntimeError('Camera distance not accepted')
     return round(seen['near_m'], 3)
 
@@ -143,6 +144,9 @@ def main():
     p.add_argument('--approach', action='store_true',
                    help='With --pick-from live: walk by /cmd_vel until the perceived cloth is at '
                         'pick.approach.target_x_m, re-perceiving after every step')
+    p.add_argument('--fetch', action='store_true',
+                   help='Whole flow: turn to the cloth stand, pick, walk back, turn to the table, spread '
+                        '(implies --pick-from live --approach; layout in the walk config, fetch)')
     p.add_argument('--grasp-mode', choices=['hands', 'attached'], default='hands',
                    help='hands: close the fingers; attached: the operator attaches (tapes) the cloth')
     p.add_argument('--handover', action='store_true',
@@ -150,6 +154,8 @@ def main():
     p.add_argument('--return-from', type=Path, metavar='LOG_DIR',
                    help='Only retrace the stage endpoints recorded in LOG_DIR/history.json back to its start pose')
     args = p.parse_args()
+    if args.fetch:
+        args.pick_from, args.approach = args.pick_from or 'live', True
 
     walk_opt = yaml.safe_load(Path(args.walk).read_text())
     errors = argument_errors(args, walk_opt)
@@ -182,7 +188,15 @@ def main():
                 'approach': args.approach}
         if pick_config['surface_object_id']:
             cfg['required_objects'].append(pick_config['surface_object_id'])
-    if args.near_m is None and pick and stop_after:
+    fetch = None
+    if args.fetch:
+        from fetch_cloth import assumed_stand, load_fetch
+        fetch, surface = load_fetch(opt), pick_config['surface']
+        if not surface['estimate']:
+            p.error('--fetch needs pick.surface.estimate')
+        cfg['stand_box'] = {'id': surface['id'], **assumed_stand(fetch, surface, cfg['measured_table'])}
+        cfg['required_objects'].append(surface['id'])
+    if args.near_m is None and pick and stop_after and not fetch:
         # Pick-only run without a measured spread table: do not model that table at all.
         cfg['no_spread_table'] = True
         table_ids = (cfg['measured_table']['id'], 'spread_assumed_legs')
@@ -204,12 +218,12 @@ def main():
     (log_dir / 'measured.yaml').write_text(Path(args.config).read_text())
     cfg['sequence'] = {'log_dir': str(log_dir), 'nominal_walk': args.nominal_walk,
                        'return_from': str(history) if history else None, 'walk': args.walk_mode,
-                       'pick': pick, 'pick_config': pick_config, 'handover': args.handover,
+                       'pick': pick, 'fetch': fetch, 'pick_config': pick_config, 'handover': args.handover,
                        'grasp_mode': args.grasp_mode,
                        # Pick and handover start empty-handed; a plain spread phase may hold the cloth.
                        'holding_at_start': False if (pick or args.handover) else None}
     what = ('RETURN ONLY' if history else f'PICK until {stop_after}' if stop_after else
-            'PICK + SEQUENCE' if pick else 'SPREAD with HANDOVER' if args.handover else 'SEQUENCE')
+            'FETCH + SEQUENCE' if fetch else 'PICK + SEQUENCE' if pick else 'SPREAD with HANDOVER' if args.handover else 'SEQUENCE')
     print(f"{(execute or 'PLAN ONLY').upper()} / {what} / "
           f"scene {args.mode} / near {near:.3f} m / walk {args.walk_mode} / log {log_dir}", flush=True)
     run_ros(cfg, {}, walk_stage=(opt, 'SEQUENCE'), execute=execute, controllers=controllers)

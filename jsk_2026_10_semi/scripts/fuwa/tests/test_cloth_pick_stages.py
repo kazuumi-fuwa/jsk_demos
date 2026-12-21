@@ -67,7 +67,7 @@ def test_full_width_grasp_exceeds_cloth_width_check():
 def test_stage_order_and_heights():
     g = grasp_points(CORNERS, PICK)
     stages = pick_targets(g, PICK, lift_height(WALK), SPEC['measured']['pelvis_height_m'])
-    assert [n for n, _ in stages] == ['PICK_PREGRASP', 'PICK_DESCEND', 'GRASP', 'PICK_LIFT']
+    assert [n for n, _ in stages] == ['PICK_PREGRASP', 'PICK_DESCEND', 'GRASP', 'PICK_LIFT_MID', 'PICK_LIFT']
     pts = dict(stages)
     assert pts['PICK_PREGRASP']['left'][2] == pytest.approx(g['left'][2] + PICK['approach_m'])
     assert pts['PICK_DESCEND'] == g
@@ -127,15 +127,15 @@ def test_run_pick_plan_only_sequence(tmp_path):
     session, seen = FakeSession(), []
     path = write_pick(tmp_path, datetime.now(timezone.utc))
     run_pick(session, STATE, {}, PICK, str(path), after_stage=seen.append)
-    assert [n for n, _ in session.stages] == ['PICK_PREGRASP', 'PICK_DESCEND', 'PICK_LIFT']
-    assert seen == ['PICK_PREGRASP', 'PICK_DESCEND', 'PICK_LIFT']
+    assert [n for n, _ in session.stages] == ['PICK_PREGRASP', 'PICK_DESCEND', 'PICK_LIFT_MID', 'PICK_LIFT']
+    assert seen == ['PICK_PREGRASP', 'PICK_DESCEND', 'PICK_LIFT_MID', 'PICK_LIFT']
     assert {'name': 'GRASP', 'executed': False, 'mode': 'hands'} in session.records
 
 
 @pytest.mark.parametrize('stop_after,arm,grasped', [
     ('PICK_DESCEND', ['PICK_PREGRASP', 'PICK_DESCEND'], False),
     ('GRASP', ['PICK_PREGRASP', 'PICK_DESCEND'], True),
-    ('PICK_LIFT', ['PICK_PREGRASP', 'PICK_DESCEND', 'PICK_LIFT'], True),
+    ('PICK_LIFT', ['PICK_PREGRASP', 'PICK_DESCEND', 'PICK_LIFT_MID', 'PICK_LIFT'], True),
 ])
 def test_stop_after_each_phase(tmp_path, stop_after, arm, grasped):
     session = FakeSession()

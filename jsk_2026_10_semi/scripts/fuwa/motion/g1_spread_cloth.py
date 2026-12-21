@@ -465,6 +465,8 @@ def run_ros(cfg, targets, return_pose=None, execute=None, controllers=None, loca
     from g1_reach_cloth_corner import CornerReach
     from cloth_reach_checks import check_start_state
     from intent_display import IntentDisplay, accepted_status
+    from short_words import accepted, describe, short
+    import select
 
     class SpreadPlanner(Node):
         wait = CornerReach.wait
@@ -473,11 +475,25 @@ def run_ros(cfg, targets, return_pose=None, execute=None, controllers=None, loca
         def confirm(self, phrase):
             # Display only: the wrapped confirm decides, its result is returned unchanged.
             if phrase == 'SAFE POSE': self.stage = 'SAFE POSE'
-            self.intent.status(self.stage, 'WAITING', 'type: ' + phrase)
-            result = CornerReach.confirm(self, phrase)
+            self.intent.status(self.stage, 'WAITING', 'type: ' + short(phrase))
+            result = self.read_confirmation(phrase)
             if result: self.intent.status(self.stage, *accepted_status(phrase))
             else: self.intent.status(self.stage, 'ABORTED', 'cancelled: ' + phrase)
             return result
+        def read_confirmation(self, phrase):
+            # Only the word for this step (or the full phrase) goes on; anything else cancels.
+            if not sys.stdin.isatty():
+                raise RuntimeError('Execution requires an interactive terminal')
+            from g1_measured_spread import discard_typeahead
+            discard_typeahead()
+            what = describe(self.stage)
+            print(f'\n>>> {self.stage}{": " + what if what else ""}\n    [{phrase}]\n'
+                  f"    Check RViz. Type '{short(phrase)}' to go on, anything else cancels:", flush=True)
+            while rclpy.ok():
+                rclpy.spin_once(self, timeout_sec=.05)
+                if select.select([sys.stdin], [], [], 0)[0]:
+                    return accepted(sys.stdin.readline(), phrase)
+            return False
         def execute_plan(self, plan):
             self.intent.begin_execution(self.stage, plan, lambda: {k: v[0] for k, v in self.joints.items()})
             done = False

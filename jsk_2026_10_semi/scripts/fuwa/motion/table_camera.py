@@ -41,7 +41,8 @@ def choose(summary, table_y_m, expected_m):
         problem = '; '.join(summary['warnings'])
     if problem:
         text += f' - NOT usable: {problem}'
-    return {'near_m': round(near, 4), 'offer': problem is None, 'text': text}
+    return {'near_m': round(near, 4), 'offer': problem is None, 'text': text,
+            'yaw_rad': math.radians(summary['yaw_deg'])}
 
 
 class TableEdgeReader:
@@ -82,8 +83,9 @@ class TableEdgeReader:
 
 
 def make_table_reader(node, cfg, execute):
-    """Reader for an executed hardware sequence, else None (mock and plan-only runs stay as they were)."""
-    if execute != 'hardware' or not cfg.get('sequence') or cfg.get('no_spread_table'):
+    """Reader for an executed hardware (or simulated --fetch) sequence, else None."""
+    simulated = execute == 'simulation' and (cfg.get('sequence') or {}).get('fetch')  # simulation/mock_world.py
+    if not (execute == 'hardware' or simulated) or not cfg.get('sequence') or cfg.get('no_spread_table'):
         return None
     try:
         return TableEdgeReader(node, cfg['measured_table'])

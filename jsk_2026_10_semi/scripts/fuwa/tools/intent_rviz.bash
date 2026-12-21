@@ -13,4 +13,4 @@ if ! python3 tools/copy_moveit_params.py "$params"; then
     echo "Could not read parameters from /move_group (is MoveIt running in ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-unset}?)" >&2
     exit 1
 fi
-exec rviz2 -d config/spread_intent.rviz --ros-args --params-file "$params"
+exec rviz2 -d "${INTENT_RVIZ_CONFIG:-config/spread_intent.rviz}" --ros-args --params-file "$params"

@@ -44,6 +44,8 @@ def accepted_status(phrase):
     EXECUTE ... is replaced right away by the execution display."""
     if phrase.startswith('WALK '):
         return 'WALKING', 'walking: ' + phrase[5:]
+    if phrase.startswith('TURN '):
+        return 'WALKING', 'turning: ' + phrase[5:]
     if phrase.startswith('EXECUTE '):
         return 'EXECUTING', 'starting'
     if phrase == 'SAFE POSE':

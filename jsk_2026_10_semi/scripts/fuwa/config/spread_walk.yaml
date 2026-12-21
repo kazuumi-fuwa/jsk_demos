@@ -64,6 +64,20 @@ sequence:
 return:
   raise_m: 0.12
   walk_back: {name: WALK_BACK, back_to_m: 0.80, stop_window_m: [-0.05, 0.05]}
+# --fetch: the cloth lies on a stand beside the start position. The robot starts facing the
+# table, turns, picks, walks back the same distance and turns to the table again.
+# PROVISIONAL: layout is a sketch and turning has not been run on the robot.
+fetch:
+  turn_to_cloth_rad: -1.5708   # negative = to the right
+  turn_speed_rad_s: 0.30       # reference maximum 0.5
+  turn_tolerance_rad: 0.05     # correct the direction above this, from the cloth edge / the camera
+  turn_margin_rad: 0.15        # also check collisions this far past the commanded angle
+  max_corrections: 2
+  # Where the cloth is expected after the turn; an obstacle until the cloth is seen.
+  cloth_near_m: 0.80           # pelvis to the near edge of the cloth
+  view_near_m: 0.58            # walk to here before looking: the head camera sees the whole cloth at 0.28-0.69 m,
+                               # and at 0.58 m still does with the direction about 6 deg off
+  cloth_height_m: 0.70         # above the floor, about the table height
 # Perceived two-hand pick (g1_spread_sequence.py --pick-from live|PICK_JSON,
 # motion/cloth_pick_stages.py). Replaces PREPARE with PICK_PREGRASP -> PICK_DESCEND
 # -> GRASP -> PICK_LIFT, then continues at LIFT. The cloth must lie on a surface
@@ -72,7 +86,7 @@ return:
 # PROVISIONAL: not planned against the real robot model nor run on the robot.
 pick:
   approach_m: 0.10        # PICK_PREGRASP height above the grasp points
-  clearance_m: 0.02       # grasp point (pad) above the perceived cloth surface
+  clearance_m: 0.04       # grasp point (pad) above the perceived cloth; at 0.02 the little fingers hit the stand (collision model)
   inset_side_m: 0.03      # grasp moved along the near edge toward the other corner
   inset_depth_m: 0.03     # grasp moved onto the cloth, away from the robot
   waist_pitch_rad: 0.0    # waist pitch for the pick stages (limits -0.10..0.20)
@@ -83,7 +97,8 @@ pick:
   # --approach: walk by /cmd_vel (base_walk) until the near-edge midpoint of the
   # perceived cloth is target_x_m ahead of the pelvis, re-perceiving after every step.
   approach:
-    target_x_m: 0.33      # near-corner midpoint pelvis X to stop at (reachability NOT verified)
+    target_x_m: 0.42      # near-edge midpoint pelvis X to stop at: whole cloth in view up to 5 cm off to the side,
+                          # reachable in the collision model (at 0.33 m 1 cm off already hides a corner)
     tolerance_m: 0.02     # stop when within this of target_x_m
     max_step_m: 0.25      # longest single walk before re-perceiving
     max_total_m: 1.0      # refuse if the cloth needs more walking than this

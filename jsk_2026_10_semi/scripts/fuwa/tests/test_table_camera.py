@@ -100,7 +100,7 @@ class ApproachTests(unittest.TestCase):
     def test_estimate_after_a_measured_checkpoint(self):
         robot = FakeRobot(FakeReader(seen(.632), seen(None)), ['ESTIMATE'])
         row = robot.run()
-        self.assertIn('ESTIMATE to use 0.390', robot.prompts[-1])
+        self.assertIn('est to use 0.390', robot.prompts[-1])
         self.assertEqual((row['near_m'], row['near_source'], robot.table_estimated), (.39, 'estimate', True))
 
     def test_no_estimate_without_a_measured_checkpoint(self):
@@ -148,7 +148,7 @@ class PromptTests(unittest.TestCase):
 
     def test_camera_is_accepted_after_measuring_again(self):
         robot, row = self.draw(FakeReader(seen(.105), seen(.108)), ['CAMERA'])
-        self.assertIn('CAMERA to use 0.105', robot.prompts[0])
+        self.assertIn('cam to use 0.105', robot.prompts[0])
         self.assertEqual((row['near_m'], row['near_source'], row['camera_near_m'], row['dead_reckoned_near_m']),
                          (.105, 'camera', .105, .11))
 

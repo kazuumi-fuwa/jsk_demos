@@ -8,6 +8,7 @@ from pathlib import Path
 import sys
 import yaml
 from g1_spread_cloth import validate_config, run_ros, table_xy
+from short_words import expand
 
 STAGE_MAP={'lift':'lift','approach':'stretch','lower':'reach','forward':'lower','spread':'pull'}
 
@@ -223,19 +224,32 @@ def joint_values(state):
     return dict(zip(state.joint_state.name, state.joint_state.position))
 
 
+def discard_typeahead():
+    """Short words repeat, so a word typed before its question must not answer it."""
+    try:
+        import termios
+        termios.tcflush(sys.stdin, termios.TCIFLUSH)
+    except Exception:
+        pass
+
+
 def ask(node, prompt):
     import select
     import rclpy
     if not sys.stdin.isatty():
         raise RuntimeError('Operator input requires an interactive terminal')
+    discard_typeahead()
     print(prompt, flush=True)
+    intent = getattr(node, 'intent', None)
+    if intent is not None:
+        intent.status(getattr(node, 'stage', ''), 'WAITING', 'answer in the terminal: ' + prompt[:70])
     while rclpy.ok():
         rclpy.spin_once(node, timeout_sec=.05)
         if select.select([sys.stdin], [], [], 0)[0]:
             line = sys.stdin.readline()
             if not line:
                 raise RuntimeError('Operator input closed')
-            return line.strip()
+            return expand(line.strip())
     raise RuntimeError('ROS shut down')
 
 
@@ -445,8 +459,24 @@ class WalkSession:
             self.spin(.2)
 
     def set_table(self, near, y, yaw, confirm=None):
-        from g1_spread_scene import sync_scene
+        t = self.cfg['measured_table']
+        before = t['near_edge_distance_m'], t['table_center_y_m'], t.get('yaw_rad', 0.)
         set_table_pose(self.cfg, near, y, yaw)
+        if 'stand_box' in self.cfg:   # --fetch: the stand stands still relative to the table
+            from fetch_cloth import carried, table_pose
+            self.cfg['stand_box'] = carried(self.cfg['stand_box'], before, table_pose(self.cfg['measured_table']))
+        self.sync_world(confirm)
+
+    def place_world(self, pose, confirm=None):
+        """Table (x, y, yaw) anywhere around the robot, with the stand; set_table is for facing it."""
+        from fetch_cloth import carried, table_pose
+        t = self.cfg['measured_table']
+        self.cfg['stand_box'] = carried(self.cfg['stand_box'], table_pose(t), pose)
+        t['near_edge_distance_m'], t['table_center_y_m'], t['yaw_rad'] = pose
+        self.sync_world(confirm)
+
+    def sync_world(self, confirm=None):
+        from g1_spread_scene import sync_scene
         self.cfg['verified_objects'] = sync_scene(self.node, self.cfg, self.opt, self.mode,
                                                  confirm or self.node.confirm, quiet=confirm is not None)
 
@@ -497,6 +527,17 @@ class WalkSession:
                          require_subscriber=self.execute == 'hardware', settle_s=b['settle_s'])
         self.record(name=label, commanded_walk_m=distance, speed_m_s=b['speed_m_s'])
 
+    def script_turn(self, label, angle, speed):
+        """Confirmed open-loop turn on the spot, positive = left."""
+        from g1_base_walk import BaseWalker
+        b = self.opt['base_walk']
+        if not hasattr(self, 'walker'):
+            self.walker = BaseWalker(self.node, b.get('topic', '/cmd_vel'))
+        if not self.node.confirm(f'TURN {label} {math.degrees(angle):+.0f} deg'):
+            raise RuntimeError(f'Turn {label} cancelled')
+        self.walker.turn(angle, speed, require_subscriber=self.execute == 'hardware', settle_s=b['settle_s'])
+        self.record(name=label, commanded_turn_rad=round(angle, 4), speed_rad_s=speed)
+
     def walk_by_checkpoint(self, step, near, nominal, stop):
         """Script walk in two parts: stop where the camera still sees the table's far edge, measure,
         walk the rest. Without a usable estimate the rest is the commanded distance. Returns whether
@@ -542,10 +583,10 @@ class WalkSession:
             if not agrees:
                 print(f'WARNING: the camera sees the table {seen["near_m"] - near:+.3f} m from the {what} distance.',
                       flush=True)
-            choices = [f'CAMERA uses {seen["near_m"]:.3f}'] if seen['offer'] else []
+            choices = [f'cam uses {seen["near_m"]:.3f}'] if seen['offer'] else []
             choices.append('type a tape-measured near_m')
             if not estimated:
-                choices.append(f'CONTINUE DRAW keeps {near:.3f}')
+                choices.append(f'keep uses {near:.3f}')
             while True:
                 text = ask(self.node, f'Table distance before DRAW: {", ".join(choices)} (Enter stops):')
                 if not text:
@@ -567,26 +608,33 @@ class WalkSession:
         self.record(name='LOWER_TABLE_CHECK', near_source=source, camera_near_m=seen['near_m'],
                     usable=seen['offer'], near_before_m=near)
 
-    def remeasure_table(self, state):
+    def remeasure_table(self, state, required=False):
         """After approaching the cloth, before holding it: the walks only shifted the table by the
-        commanded distance. The operator may replace that by the camera's or a tape's value."""
+        commanded distance. The operator may replace that by the camera's or a tape's value.
+        required (--fetch, after two open-loop turns): on hardware the prediction alone is not enough."""
         from table_camera import confirm_repeat
         if self.table_reader is None:
-            return
+            if not (required and self.execute):
+                return
         t = self.cfg['measured_table']
         near, y, yaw = t['near_edge_distance_m'], t['table_center_y_m'], t.get('yaw_rad', 0.)
-        seen = self.table_reader.latest(near)
+        seen = (self.table_reader.latest(near) if self.table_reader else
+                {'near_m': None, 'offer': False, 'text': 'no camera'})
         print(f'Camera, spread table after the approach: {seen["text"]} / dead-reckoned {near:.3f} m', flush=True)
-        if not seen['offer']:
+        if not seen['offer'] and not required:
             return
+        keep = not required or self.execute != 'hardware'
+        choices = [f'Enter keeps {near:.3f}'] if keep else []
+        if seen['offer']:
+            choices.append(f'cam uses {seen["near_m"]:.3f}')
+        limit = .30 if required else .15
         while True:
-            text = ask(self.node, f'Spread table distance: Enter keeps {near:.3f}, CAMERA uses {seen["near_m"]:.3f}, '
-                                  'or type a measured near_m [y_m [yaw_rad]]:')
+            text = ask(self.node, f'Spread table distance: {", ".join(choices + ["or type a measured near_m [y_m [yaw_rad]]"])}:')
             try:
-                source = 'camera' if text == 'CAMERA' else 'operator' if text else 'dead_reckoned'
+                source = 'camera' if text == 'CAMERA' and seen['offer'] else 'operator' if text else 'dead_reckoned'
                 if source == 'camera':
                     text = f'{confirm_repeat(self.table_reader, seen, near):.3f}'
-                near_new, y, yaw = parse_table_input(text, near, y, yaw, True, (-.15, .15))
+                near_new, y, yaw = parse_table_input(text, near, y, yaw, keep, (-limit, limit))
                 break
             except ValueError as exc:
                 print('Rejected:', exc, flush=True)
@@ -641,16 +689,16 @@ class WalkSession:
                     seen = reader.latest(nominal)
                     print(f'Camera: {seen["text"]} / dead-reckoned {nominal:.3f} m', flush=True)
                     if seen['offer']:
-                        offer = f', or CAMERA to use {seen["near_m"]:.3f}'
+                        offer = f', or cam to use {seen["near_m"]:.3f}'
                     elif estimate and seen['near_m'] is None:
                         # The held cloth hides the table here. Only a short walk since the checkpoint is
                         # unmeasured, and check_after_lower replaces this value before DRAW.
-                        offer = f', or ESTIMATE to use {nominal:.3f} (measured again after LOWER)'
+                        offer = f', or est to use {nominal:.3f} (measured again after LOWER)'
                 text = ask(node, f'Measured pelvis X of the near-edge midpoint after {step["name"]} '
                                  f'[near_m [y_m [yaw_rad]]], nominal {nominal:.3f}'
                                  + ('' if hardware_walk else ', Enter = nominal') + offer + ':')
             source = 'operator' if text else 'nominal'
-            if text == 'ESTIMATE' and 'ESTIMATE' in offer:
+            if text == 'ESTIMATE' and 'est to use' in offer:
                 text, source = f'{nominal:.4f}', 'estimate'
             if reader and seen['offer'] and text == 'CAMERA':
                 try:
@@ -745,6 +793,7 @@ def run_retreat(session, state, waist):
             print('=== RELEASE: open both hands in a separate terminal, e.g. '
                   'python3 motion/g1_hand_control.py --hand left --action open --execute (and --hand right). '
                   'The cloth must lie free on the table. ===', flush=True)
+        node.stage = 'RELEASE'
         if not node.confirm('HANDS OPEN'):
             raise RuntimeError('Hand release not confirmed; stopped holding the cloth')
         session.holding = False
@@ -851,8 +900,12 @@ def sequence_steps(session, state, waist, opt, seq, remember):
         if pick and step['name'] == 'PREPARE':
             # Perceived two-hand pick replaces the fixed PREPARE grasp.
             from cloth_pick_stages import approach_cloth, run_pick
-            corners = approach_cloth(session, state, pick['config']) if pick.get('approach') else None
-            if pick.get('approach'):
+            corners = None
+            if seq.get('fetch'):
+                from fetch_cloth import go_to_cloth
+                state, waist, corners = go_to_cloth(session, state, waist, pick['config'])
+            elif pick.get('approach'):
+                corners = approach_cloth(session, state, pick['config'])
                 session.remeasure_table(state)
             state, waist = run_pick(session, state, waist, pick['config'], pick['source'],
                                     pick['stop_after'], remember, corners=corners)
@@ -862,9 +915,17 @@ def sequence_steps(session, state, waist, opt, seq, remember):
         if pick and step['name'] == 'LIFT':
             # After a pick the table distance is arbitrary (it is corrected by the
             # APPROACH walk); keep LIFT at its nominal pelvis pose instead of shifting it.
-            joints, goals = session.solve(joint_values(state), stationary_target(opt, 'LIFT', opt['initial_near_m']))
+            target, points = stationary_target(opt, 'LIFT', opt['initial_near_m']), None
+            if seq.get('fetch'):
+                # The table is beside the robot now, and arm targets follow the table: give them directly.
+                z, half = target[1] - session.cfg['measured_table']['pelvis_height_m'], opt['spacing_m'] / 2
+                points = {'left': [target[0], half, z], 'right': [target[0], -half, z]}
+            joints, goals = session.solve(joint_values(state), target, **({'points': points} if points else {}))
             state, waist = session.stage('LIFT', state, waist, joints=joints, goals=goals)
             remember('LIFT')
+            if seq.get('fetch'):
+                from fetch_cloth import return_to_table
+                state, waist = return_to_table(session, state, waist)
             continue
         state, waist = session.stage(step['name'], state, waist)
         remember(step['name'])

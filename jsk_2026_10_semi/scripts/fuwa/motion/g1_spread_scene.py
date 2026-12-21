@@ -30,7 +30,8 @@ def walk_objects(cfg, opt):
     widths = [t['table_front_width_m'], t['table_rear_width_m']]
     if not all(math.isfinite(v) for v in (near, yaw, t['table_center_y_m'], w, inset, h)):
         raise ValueError('Non-finite scene geometry')
-    if near <= 0 or h <= 0 or not 0 < w <= 2*inset < min(depth, *widths):
+    beside = 'stand_box' in cfg   # --fetch: the table may be beside or behind the robot
+    if (near <= 0 and not beside) or h <= 0 or not 0 < w <= 2*inset < min(depth, *widths):
         raise ValueError('Invalid measured table or legs')
     for dx, width in zip((inset, depth-inset), widths):
         for sign in [-1, 1]:
@@ -42,6 +43,20 @@ def walk_objects(cfg, opt):
             legs.primitives.append(SolidPrimitive(type=SolidPrimitive.BOX, dimensions=[w,w,h]))
             legs.primitive_poses.append(pose)
     return [table_mesh(cfg), legs]
+
+
+def box_object(box):
+    """Upright box {'id', 'center', 'size', 'yaw'} in the pelvis frame."""
+    # MoveIt reports a single shape with its pose moved into the object pose: write it like that.
+    obj, identity = CollisionObject(), Pose()
+    obj.id, obj.header.frame_id, obj.operation = box['id'], 'pelvis', CollisionObject.ADD
+    identity.orientation.w = 1.
+    pose = obj.pose
+    pose.position.x, pose.position.y, pose.position.z = (float(v) for v in box['center'])
+    pose.orientation.z, pose.orientation.w = math.sin(box['yaw']/2), math.cos(box['yaw']/2)
+    obj.primitives = [SolidPrimitive(type=SolidPrimitive.BOX, dimensions=[float(v) for v in box['size']])]
+    obj.primitive_poses = [identity]
+    return obj
 
 
 def scene_objects(cfg, opt):
@@ -58,6 +73,8 @@ def scene_objects(cfg, opt):
         objects = [floor]  # pick-only run without --near-m: the spread table is not modelled
     else:
         objects = [floor] + (walk_objects(cfg, opt) if opt else [table_mesh(cfg)])
+    if cfg.get('stand_box'):
+        objects.append(box_object(cfg['stand_box']))
     if len({o.id for o in objects}) != len(objects):
         raise ValueError('Conflicting collision IDs')
     return objects
@@ -69,7 +86,10 @@ def matches(actual, expected, lift):
     z = lift if actual.header.frame_id == 'pelvis_lift_base' else 0.
     z += expected.pose.position.z
     p, q = actual.pose.position, actual.pose.orientation
-    if not all(abs(v) < 1e-8 for v in (p.x,p.y,p.z-z,q.x,q.y,q.z,abs(q.w)-1)):
+    e, r = expected.pose.position, expected.pose.orientation
+    if not all(abs(v) < 1e-8 for v in (p.x-e.x, p.y-e.y, p.z-z)):
+        return False
+    if not any(all(abs(getattr(q, k)-sign*getattr(r, k)) < 1e-8 for k in 'xyzw') for sign in (1, -1)):
         return False
     if actual.planes or actual.subframe_names or actual.meshes != expected.meshes:
         return False

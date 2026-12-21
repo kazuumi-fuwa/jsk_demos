@@ -38,6 +38,18 @@ def walk_plan(distance_m, speed_m_s, max_speed_m_s=WALK_SPEED_MAX):
     return math.copysign(speed_m_s, distance_m), abs(distance_m) / speed_m_s
 
 
+def turn_plan(angle_rad, speed_rad_s):
+    """Signed left turn -> (wz, seconds). Raises on unsafe or meaningless requests."""
+    for value, label in ((angle_rad, 'angle'), (speed_rad_s, 'turn speed')):
+        if type(value) not in (int, float) or not math.isfinite(value):
+            raise ValueError(f'{label} must be a finite number')
+    if not 0 < speed_rad_s <= ROTATE_SPEED_MAX:
+        raise ValueError(f'turn speed {speed_rad_s} rad/s outside (0, {ROTATE_SPEED_MAX}]')
+    if abs(angle_rad) > math.pi:
+        raise ValueError(f'angle {angle_rad:.3f} rad exceeds half a turn per command')
+    return (math.copysign(speed_rad_s, angle_rad), abs(angle_rad) / speed_rad_s) if abs(angle_rad) > 1e-3 else (0., 0.)
+
+
 class BaseWalker:
     """Publishes /cmd_vel on an existing rclpy node. Stops on any exit path."""
 
@@ -45,6 +57,7 @@ class BaseWalker:
         from geometry_msgs.msg import Twist
         self.node, self.topic, self.Twist = node, topic, Twist
         self.publisher = node.create_publisher(Twist, topic, 10)
+        self.discovered = False
 
     def subscribers(self):
         return self.publisher.get_subscription_count()
@@ -58,13 +71,29 @@ class BaseWalker:
     def walk(self, distance_m, speed_m_s, max_speed_m_s=WALK_SPEED_MAX, require_subscriber=True,
              settle_s=1.0):
         """Command forward (negative = backward) walking; returns the commanded (vx, seconds)."""
-        import rclpy
         vx, seconds = walk_plan(distance_m, speed_m_s, max_speed_m_s)
+        self._drive(vx, 0., seconds, require_subscriber, settle_s)
+        return vx, seconds
+
+    def turn(self, angle_rad, speed_rad_s, require_subscriber=True, settle_s=1.0):
+        """Command a turn on the spot (positive = left); returns the commanded (wz, seconds)."""
+        wz, seconds = turn_plan(angle_rad, speed_rad_s)
+        self._drive(0., wz, seconds, require_subscriber, settle_s)
+        return wz, seconds
+
+    def _drive(self, vx, wz, seconds, require_subscriber, settle_s):
+        import rclpy
+        # A new publisher is not connected at once, and commands sent before that are lost: the first
+        # walk or turn would fall short.
+        end = time.monotonic() + (0. if self.discovered else 2.)
+        while self.subscribers() == 0 and time.monotonic() < end:
+            rclpy.spin_once(self.node, timeout_sec=.05)
+        self.discovered = True
         if require_subscriber and self.subscribers() == 0:
             raise RuntimeError(f'No subscriber on {self.topic}; is GEAR Sonic running and enabled?')
         msg = self.Twist()
-        msg.linear.x = vx
-        print(f'WALK {self.topic}: vx {vx:+.3f} m/s for {seconds:.2f} s (Ctrl+C stops)', flush=True)
+        msg.linear.x, msg.angular.z = vx, wz
+        print(f'WALK {self.topic}: vx {vx:+.3f} m/s, wz {wz:+.3f} rad/s for {seconds:.2f} s (Ctrl+C stops)', flush=True)
         # rclpy's SIGINT handler shuts the context down, after which no stop could be
         # published. While walking, Ctrl+C only sets a flag; zero velocity is sent first.
         interrupted = []
@@ -90,7 +119,6 @@ class BaseWalker:
         end = time.monotonic() + settle_s
         while time.monotonic() < end:
             rclpy.spin_once(self.node, timeout_sec=.05)
-        return vx, seconds
 
 
 def main():
