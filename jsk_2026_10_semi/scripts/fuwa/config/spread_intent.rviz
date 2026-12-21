@@ -1,0 +1,102 @@
+# Intent overlay for the spread sequence (display only). Start: rviz2 -d config/spread_intent.rviz
+# Fixed frame is the pelvis. The depth layer is UNVERIFIED on the real robot (see LAB_PROCEDURE.md).
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+Visualization Manager:
+  Class: ""
+  Enabled: true
+  Global Options:
+    Background Color: 39; 48; 61
+    Fixed Frame: pelvis
+    Frame Rate: 30
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Enabled: true
+      Name: Floor
+      Cell Size: 0.25
+      Plane Cell Count: 16
+      Alpha: 0.35
+      Offset: {X: 0, Y: 0, Z: -0.8}
+    - Class: rviz_default_plugins/RobotModel
+      Name: Robot (actual joint states)
+      Enabled: true
+      Description Source: Topic
+      Description Topic:
+        Value: /robot_description
+        Durability Policy: Transient Local
+        Reliability Policy: Reliable
+        Depth: 1
+    - Class: moveit_rviz_plugin/PlanningScene
+      Name: Planning Scene (collision objects)
+      Enabled: true
+      Move Group Namespace: ""
+      Planning Scene Topic: /monitored_planning_scene
+      Scene Name: ""
+      Scene Robot:
+        Attached Body Color: 150; 50; 150
+        Show Scene Robot: false
+      Scene Geometry:
+        Scene Alpha: 0.9
+        Show Scene Geometry: true
+        Voxel Coloring: Z-Axis
+        Voxel Rendering: Occupied Voxels
+    - Class: moveit_rviz_plugin/Trajectory
+      Name: Planned path (/display_planned_path)
+      Enabled: true
+      Robot Description: robot_description
+      Trajectory Topic: /display_planned_path
+      Loop Animation: false
+      Show Trail: true
+      Robot Alpha: 0.5
+      State Display Time: 0.05 s
+      Interrupt Display: false
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Intent (/fuwa/intent/markers)
+      Enabled: true
+      Topic:
+        Value: /fuwa/intent/markers
+        Depth: 1
+        Durability Policy: Transient Local
+        Reliability Policy: Reliable
+    - Class: rviz_default_plugins/Marker
+      Name: Measured table marker
+      Enabled: true
+      Topic:
+        Value: /measured_spread_table_marker
+        Depth: 1
+        Durability Policy: Transient Local
+        Reliability Policy: Reliable
+    # No PointCloud2 topic exists in this repository; the head camera depth image is used.
+    # Topic names follow tools/preflight_check.py CAMERA and launch/perception.launch.py.
+    - Class: rviz_default_plugins/DepthCloud
+      Name: Head camera depth (UNVERIFIED)
+      Enabled: true
+      Depth Map Topic:
+        Value: /head_camera/d435/depth/image_rect_raw
+        Depth: 5
+        Durability Policy: Volatile
+        Reliability Policy: Best Effort
+        History Policy: Keep Last
+      Topic Filter: true
+      Style: Points
+      Size (Pixels): 2
+      Color Image Topic:
+        Value: ""
+      Color Transformer: AxisColor
+      Axis: Z
+      Use Fixed Frame: true
+  Tools:
+    - Class: rviz_default_plugins/Interact
+    - Class: rviz_default_plugins/MoveCamera
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 2.6
+      Focal Point: {X: 0.4, Y: 0, Z: 0}
+      Pitch: 0.45
+      Yaw: 3.6
+      Target Frame: <Fixed Frame>
+Window Geometry:
+  Width: 1400
+  Height: 850
