@@ -30,11 +30,14 @@ def test_valid_phase_commands_pass():
     assert argument_errors(args(pick_from='live', stop_after='PICK_LIFT'), WALK) == []
     assert argument_errors(args(handover=True), WALK) == []
     assert argument_errors(args(), WALK) == []
+    assert argument_errors(args(near_m='camera'), WALK) == []
 
 
 @pytest.mark.parametrize('kw,message', [
     ({'near_m': None}, 'requires --near-m'),
     ({'near_m': 1.30}, 're-position'),
+    ({'near_m': 'camera', 'mode': 'simulation'}, 'hardware only'),
+    ({'near_m': 'camera', 'return_from': Path('run')}, 'cloth may cover'),
     ({'stop_after': 'GRASP'}, 'require --pick-from'),
     ({'pick_from': 'live', 'reach_only': True, 'stop_after': 'PICK_LIFT'}, 'conflicts'),
     ({'pick_from': 'live', 'handover': True}, 'spread phase alone'),

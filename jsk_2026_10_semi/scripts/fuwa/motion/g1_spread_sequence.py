@@ -48,9 +48,18 @@ from g1_spread_cloth import run_ros
 STOP_CHOICES = ('PICK_DESCEND', 'GRASP', 'PICK_LIFT')
 
 
+def near_argument(text):
+    return text if text == 'camera' else float(text)
+
+
 def argument_errors(args, walk_opt):
     """CLI combinations that are refused before ROS is contacted (pure; unit tested)."""
     errors = []
+    camera = args.near_m == 'camera'
+    if camera and args.mode != 'hardware':
+        errors.append('--near-m camera is hardware only (the mock scene has no camera)')
+    if camera and args.return_from:
+        errors.append('--return-from needs a measured --near-m; the cloth may cover the table edges')
     pick_only = bool(args.pick_from and (args.stop_after or args.reach_only))
     approach = getattr(args, 'approach', False)
     if args.mode == 'hardware' and args.near_m is None and not pick_only:
@@ -78,7 +87,7 @@ def argument_errors(args, walk_opt):
     if args.return_from and args.near_m is None:
         errors.append('--return-from requires the current --near-m')
     # The window protects the fixed PREPARE (shifted with the table); a pick replaces PREPARE.
-    if args.near_m is not None and not args.return_from and not args.pick_from:
+    if args.near_m is not None and not camera and not args.return_from and not args.pick_from:
         tolerance = float(walk_opt.get('initial_near_tolerance_m', 0.15))
         offset = args.near_m - float(walk_opt['initial_near_m'])
         if abs(offset) > tolerance:
@@ -87,12 +96,34 @@ def argument_errors(args, walk_opt):
     return errors
 
 
+def camera_near(args, walk_opt):
+    """--near-m camera: measure, show, and let the operator accept the value (nothing moves)."""
+    from table_camera import measure_start
+    if not sys.stdin.isatty():
+        raise RuntimeError('--near-m camera requires an interactive terminal')
+    measured = yaml.safe_load(Path(args.config).read_text())['measured']
+    table = {**measured, 'initial_near_m': float(walk_opt['initial_near_m'])}
+    if args.y_m is not None:
+        table['table_center_y_m'] = args.y_m
+    print('Measuring the spread table with the head camera; robot and table must stand still.', flush=True)
+    seen = measure_start(table)
+    print(f'Camera: {seen["text"]}', flush=True)
+    if not seen['offer']:
+        raise RuntimeError('No usable camera distance; measure with a tape and pass --near-m <metres>')
+    phrase = f'USE CAMERA NEAR {seen["near_m"]:.3f}'
+    if input(f'Compare with a tape measure. Type {phrase!r} to use it, anything else cancels: ').strip() != phrase:
+        raise RuntimeError('Camera distance not accepted')
+    return round(seen['near_m'], 3)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--mode', choices=['simulation', 'hardware'], required=True,
                    help='simulation: local mock MoveIt (domain 165); hardware: laboratory MoveIt (domain 164)')
     p.add_argument('--execute', action='store_true', help='Execute after each confirmation (default: plan only)')
-    p.add_argument('--near-m', type=float, help='Measured pelvis X of the table near-edge midpoint (hardware: required)')
+    p.add_argument('--near-m', type=near_argument, metavar='M|camera',
+                   help='Measured pelvis X of the table near-edge midpoint (hardware: required); '
+                        '"camera" (hardware) measures it with the head camera and asks')
     p.add_argument('--y-m', type=float, help='Pelvis Y of the near-edge midpoint (default from config)')
     p.add_argument('--yaw-rad', type=float, default=0., help='Table rotation about pelvis Z')
     p.add_argument('--config', default='config/spread_measured.yaml')
@@ -132,6 +163,12 @@ def main():
         history = args.return_from / 'history.json'
         if not history.is_file():
             p.error(f'{history} not found')
+    near_source = 'operator' if args.near_m is not None else 'nominal'
+    if args.near_m == 'camera':
+        args.near_m, near_source = camera_near(args, walk_opt), 'camera'
+        errors = argument_errors(args, walk_opt)
+        if errors:
+            p.error('; '.join(errors))
     near = args.near_m if args.near_m is not None else walk_opt['initial_near_m']
     execute = args.mode if args.execute else None
     cfg, opt, controllers = load_walk(args.config, args.walk, near, args.y_m, args.yaw_rad, args.mode,
@@ -155,6 +192,7 @@ def main():
     log_dir.mkdir(parents=True, exist_ok=False)
     (log_dir / 'run.json').write_text(json.dumps({
         'argv': sys.argv, 'mode': args.mode, 'execute': bool(execute), 'near_m': near,
+        'near_source': near_source,
         'group': cfg['planning']['group'], 'controllers': controllers,
         'return_from': str(args.return_from) if args.return_from else None,
         'walk_mode': args.walk_mode, 'pick_from': args.pick_from, 'stop_after': stop_after,

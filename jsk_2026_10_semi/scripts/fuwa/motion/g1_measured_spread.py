@@ -311,6 +311,8 @@ class WalkSession:
         self.reviewed = []
         self.records = []
         self.log_dir = Path(log_dir) if log_dir else None
+        from table_camera import make_table_reader
+        self.table_reader = make_table_reader(node, cfg, execute)  # None except on hardware
         self.holding = None  # cloth in the hands: True / False / None (unknown)
 
     def valid(self, sample):
@@ -474,8 +476,80 @@ class WalkSession:
                          require_subscriber=self.execute == 'hardware', settle_s=b['settle_s'])
         self.record(name=label, commanded_walk_m=distance, speed_m_s=b['speed_m_s'])
 
+    def walk_by_checkpoint(self, step, near, nominal, stop):
+        """Script walk in two parts: stop where the camera still sees the table's far edge, measure,
+        walk the rest. Without a usable estimate the rest is the commanded distance."""
+        from table_camera import rest_distance
+        name, t = step['name'], self.cfg['measured_table']
+        self.script_walk(name, near - stop)
+        seen = self.table_reader.latest(stop)
+        print(f'Camera at the {name} checkpoint: {seen["text"]} / dead-reckoned {stop:.3f} m', flush=True)
+        used, rest = 'camera' if seen['offer'] else 'dead_reckoned', rest_distance(seen, stop, nominal)
+        if seen['near_m'] is not None and not seen['offer']:
+            # The camera sees a table but not reliably, or far from where it should be: ask.
+            while True:
+                text = ask(self.node, f'Measured pelvis X of the near-edge midpoint at the checkpoint '
+                                      f'(Enter = dead-reckoned {stop:.3f}):')
+                try:
+                    here, _, _ = parse_table_input(text, stop, t['table_center_y_m'], t.get('yaw_rad', 0.),
+                                                   True, (-.20, .20))
+                    break
+                except ValueError as exc:
+                    print('Rejected:', exc, flush=True)
+            used, rest = 'operator' if text else 'dead_reckoned', round(here - nominal, 4)
+        self.record(name=name + '_CHECKPOINT', near_source=used, camera_near_m=seen['near_m'],
+                    dead_reckoned_near_m=stop, rest_m=rest)
+        print(f'Remaining {name} walk: {rest:.3f} m ({used}; commanded {stop - nominal:.3f} m)', flush=True)
+        self.script_walk(name + ' REST', rest)
+
+    def check_after_lower(self):
+        """The table is visible again after LOWER: compare it with the distance entered after APPROACH."""
+        from table_camera import LOWER_TOLERANCE_M
+        if self.table_reader is None:
+            return
+        near = self.cfg['measured_table']['near_edge_distance_m']
+        seen = self.table_reader.latest(near)
+        print(f'Camera after LOWER: {seen["text"]} / entered after APPROACH {near:.3f} m', flush=True)
+        self.record(name='LOWER_TABLE_CHECK', camera_near_m=seen['near_m'], usable=seen['offer'])
+        if seen['near_m'] is None or abs(seen['near_m'] - near) <= LOWER_TOLERANCE_M:
+            return
+        print(f'WARNING: the camera sees the table {seen["near_m"] - near:+.3f} m from the entered distance. '
+              'DRAW would start from the entered one. Measure with a tape before continuing.', flush=True)
+        if not self.node.confirm('CONTINUE DRAW'):
+            raise RuntimeError('Table distance not confirmed after LOWER; stopped before DRAW')
+
+    def remeasure_table(self, state):
+        """After approaching the cloth, before holding it: the walks only shifted the table by the
+        commanded distance. The operator may replace that by the camera's or a tape's value."""
+        from table_camera import confirm_repeat
+        if self.table_reader is None:
+            return
+        t = self.cfg['measured_table']
+        near, y, yaw = t['near_edge_distance_m'], t['table_center_y_m'], t.get('yaw_rad', 0.)
+        seen = self.table_reader.latest(near)
+        print(f'Camera, spread table after the approach: {seen["text"]} / dead-reckoned {near:.3f} m', flush=True)
+        if not seen['offer']:
+            return
+        while True:
+            text = ask(self.node, f'Spread table distance: Enter keeps {near:.3f}, CAMERA uses {seen["near_m"]:.3f}, '
+                                  'or type a measured near_m [y_m [yaw_rad]]:')
+            try:
+                source = 'camera' if text == 'CAMERA' else 'operator' if text else 'dead_reckoned'
+                if source == 'camera':
+                    text = f'{confirm_repeat(self.table_reader, seen, near):.3f}'
+                near_new, y, yaw = parse_table_input(text, near, y, yaw, True, (-.15, .15))
+                break
+            except ValueError as exc:
+                print('Rejected:', exc, flush=True)
+        if source != 'dead_reckoned':
+            self.set_table(near_new, y, yaw)
+            self.valid(state)
+        self.record(name='SPREAD_TABLE', near_source=source, camera_near_m=seen['near_m'],
+                    dead_reckoned_near_m=near)
+
     def walk(self, step, state, waist, nominal_input=False, nominal=None):
         from g1_spread_cloth import PELVIS
+        from table_camera import checkpoint, confirm_repeat
         node, cfg, c = self.node, self.cfg, self.check
         t = cfg['measured_table']
         near = t['near_edge_distance_m']
@@ -490,12 +564,19 @@ class WalkSession:
         self.sweep(state, near, nominal + (window[0] if forward else window[1]))
         hardware_walk = self.execute == 'hardware'
         script_walk = self.execute and self.cfg.get('sequence', {}).get('walk') == 'script'
+        reader, seen, source = None, None, None
         if script_walk:
             print(f'=== WALK {step["name"]} by script: {abs(near - nominal):.3f} m '
                   f'{"forward" if forward else "BACKWARD"} on /cmd_vel (open loop) until the near edge is '
                   f'{nominal:.3f} m ahead of the pelvis (allowed {nominal+window[0]:.3f}..'
                   f'{nominal+window[1]:.3f} m). ===', flush=True)
-            self.script_walk(step['name'], near - nominal)
+            # Only the walks toward the table: when walking back, the cloth may cover both edges.
+            reader = self.table_reader if forward and 'advance_m' in step else None
+            stop = checkpoint(step, near, nominal) if reader else None
+            if stop is None:
+                self.script_walk(step['name'], near - nominal)
+            else:
+                self.walk_by_checkpoint(step, near, nominal, stop)
         elif self.execute:
             print(f'=== WALK {step["name"]}: {"advance" if near > nominal else "walk BACKWARD"} about '
                   f'{abs(near - nominal):.3f} m with GEAR Sonic /cmd_vel '
@@ -506,9 +587,22 @@ class WalkSession:
             if nominal_input:
                 text = ''
             else:
+                offer = ''
+                if reader:
+                    seen = reader.latest(nominal)
+                    print(f'Camera: {seen["text"]} / dead-reckoned {nominal:.3f} m', flush=True)
+                    if seen['offer']:
+                        offer = f', or CAMERA to use {seen["near_m"]:.3f}'
                 text = ask(node, f'Measured pelvis X of the near-edge midpoint after {step["name"]} '
                                  f'[near_m [y_m [yaw_rad]]], nominal {nominal:.3f}'
-                                 + ('' if hardware_walk else ', Enter = nominal') + ':')
+                                 + ('' if hardware_walk else ', Enter = nominal') + offer + ':')
+            source = 'operator' if text else 'nominal'
+            if reader and seen['offer'] and text == 'CAMERA':
+                try:
+                    text, source = f'{confirm_repeat(reader, seen, nominal):.3f}', 'camera'
+                except ValueError as exc:
+                    print('Rejected:', exc, flush=True)
+                    continue
             try:
                 near_new, y_new, yaw_new = parse_table_input(text, nominal, y, yaw, not hardware_walk, window)
                 break
@@ -534,7 +628,9 @@ class WalkSession:
             moved = 0.
             self.valid(state)
         self.record(name=step['name'], near_nominal_m=nominal, near_m=near_new,
-                    table_y_m=y_new, table_yaw_rad=yaw_new, grasp_hold_error_m=moved)
+                    table_y_m=y_new, table_yaw_rad=yaw_new, grasp_hold_error_m=moved,
+                    near_source=source, camera_near_m=seen['near_m'] if seen else None,
+                    dead_reckoned_near_m=nominal)
         return state, waist
 
 
@@ -692,6 +788,8 @@ def sequence_steps(session, state, waist, opt, seq, remember):
             # Perceived two-hand pick replaces the fixed PREPARE grasp.
             from cloth_pick_stages import approach_cloth, run_pick
             corners = approach_cloth(session, state, pick['config']) if pick.get('approach') else None
+            if pick.get('approach'):
+                session.remeasure_table(state)
             state, waist = run_pick(session, state, waist, pick['config'], pick['source'],
                                     pick['stop_after'], remember, corners=corners)
             if pick['stop_after']:
@@ -706,6 +804,8 @@ def sequence_steps(session, state, waist, opt, seq, remember):
             continue
         state, waist = session.stage(step['name'], state, waist)
         remember(step['name'])
+        if step['name'] == 'LOWER':
+            session.check_after_lower()
         if step['name'] == 'PREPARE' and seq.get('handover'):
             # Spread phase on its own: the operator gives the cloth at PREPARE.
             from cloth_pick_stages import grasp_cloth

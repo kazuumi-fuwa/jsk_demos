@@ -47,7 +47,9 @@ execution_check:
 sequence:
   - {name: PREPARE, target: [0.38, 0.96, 0.0]}  # replaced by the pick below with --pick-from
   - {name: LIFT, target: [0.38, 1.09, 0.0]}
-  - {name: APPROACH, advance_m: 0.57, stop_window_m: [-0.03, 0.01]}
+  # camera_checkpoint_near_m (hardware, script walk): stop there, measure the table with the head
+  # camera, then walk the rest. The held cloth hides the table closer than about 0.55 m.
+  - {name: APPROACH, advance_m: 0.57, stop_window_m: [-0.03, 0.01], camera_checkpoint_near_m: 0.60}
   - {name: LOWER, target: [0.38, 0.86, 0.0]}
   - {name: DRAW, advance_m: 0.28, stop_window_m: [-0.03, 0.005]}
   - {name: SPREAD_1, target: [0.46, 0.86, 0.06]}

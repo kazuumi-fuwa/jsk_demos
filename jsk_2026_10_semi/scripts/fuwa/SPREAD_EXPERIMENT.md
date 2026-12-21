@@ -59,8 +59,8 @@ python3 motion/g1_spread_sequence.py --mode hardware --execute --near-m <実測�
 |---|---|
 | Scene更新 | `UPDATE HARDWARE SCENE` / `SWEEP HARDWARE SCENE` |
 | 各区間の実行 | `EXECUTE HARDWARE PREPARE 1/1` など（画面の表示どおり） |
-| 歩行の前 | `WALK APPROACH 0.570 m`、`WALK WALK_BACK -0.690 m` など（距離は直前の実測値から計算、負は後退） |
-| 歩行の後 | 実測距離 `near_m [y_m [yaw_rad]]`（実機実行では省略できない） |
+| 歩行の前 | `WALK APPROACH 0.360 m` → `WALK APPROACH REST 0.210 m`（途中で机を測る）、`WALK WALK_BACK -0.690 m` など（距離は直前の実測値から計算、負は後退） |
+| 歩行の後 | 実測距離 `near_m [y_m [yaw_rad]]`（実機実行では省略できない）。頭カメラで測れたときは `CAMERA` も選べる（[LAB_PROCEDURE.md](LAB_PROCEDURE.md) 4 章） |
 | 範囲外のとき | `WALK APPROACH CORRECTION 0.030 m` など（補正歩行） |
 | SPREAD の後（両手を開いた後） | `HANDS OPEN` |
 | 後退の後、安全姿勢へ | `SAFE POSE` |

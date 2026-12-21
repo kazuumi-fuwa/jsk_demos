@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import measure_table as mt
+import table_edge_reader as reader
 from test_table_edge import K, T, TABLE, scene
 
 
@@ -49,8 +50,8 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(len(s['warnings']), 2)
 
     def test_frames_are_spread_over_the_whole_time(self):
-        self.assertEqual(mt.pick_frames(list(range(61)), 4), [0, 20, 40, 60])
-        self.assertEqual(mt.pick_frames([1, 2], 4), [1, 2])
+        self.assertEqual(reader.pick_frames(list(range(61)), 4), [0, 20, 40, 60])
+        self.assertEqual(reader.pick_frames([1, 2], 4), [1, 2])
 
 
 class ReaderTests(unittest.TestCase):
@@ -58,7 +59,6 @@ class ReaderTests(unittest.TestCase):
 
     def setUp(self):
         import rclpy
-        self.context_owner = rclpy
         rclpy.init()
         self.node = mt.make_reader(mt.DEPTH_TOPIC, mt.INFO_TOPIC)
         self.addCleanup(rclpy.try_shutdown)
@@ -73,29 +73,29 @@ class ReaderTests(unittest.TestCase):
         msg.header.stamp.sec = 100
         png = cv2.imencode('.png', np.round(scene() * 1000).astype(np.uint16))[1].tobytes()
         msg.data = struct.pack('=iff', 0, 0., 0.) + png
-        self.node.info = CameraInfo(height=480, width=848, k=K.ravel().tolist())
+        self.node.source.info = CameraInfo(height=480, width=848, k=K.ravel().tolist())
         if tf:
             t = TransformStamped()
             t.header.frame_id, t.child_frame_id = 'pelvis', 'optical'
             o, r = t.transform.translation, t.transform.rotation
             o.x, o.y, o.z = T[:3, 3]
             r.x, r.y, r.z, r.w = Rotation.from_matrix(T[:3, :3]).as_quat()
-            self.node.tf_buffer.set_transform_static(t, 'test')
+            self.node.source.tf_buffer.set_transform_static(t, 'test')
         return msg
 
     def test_message_to_distance(self):
-        depth, k, pose = self.node.frame(self.feed(), .001)
+        depth, k, pose = self.node.source.frame(self.feed(), .001)
         np.testing.assert_allclose(pose, T, atol=1e-9)
-        s = mt.summarize([mt.estimate_table_edges(depth, k, pose, TABLE)] * 3, TABLE)
+        s = mt.summarize(reader.estimate_frames([(depth, k, pose)] * 3, TABLE), TABLE)
         self.assertLess(abs(s['near_m'] - .96), .005)
 
     def test_missing_tf_and_wrong_image_size_are_reported(self):
         with self.assertRaisesRegex(ValueError, 'no TF'):
-            self.node.frame(self.feed(tf=False), .001)
+            self.node.source.frame(self.feed(tf=False), .001)
         msg = self.feed()
-        self.node.info.width = 640
+        self.node.source.info.width = 640
         with self.assertRaisesRegex(ValueError, 'camera_info'):
-            self.node.frame(msg, .001)
+            self.node.source.frame(msg, .001)
 
     def test_publishes_nothing_of_its_own(self):
         topics = {p.topic_name if hasattr(p, 'topic_name') else p.topic for p in self.node.publishers}

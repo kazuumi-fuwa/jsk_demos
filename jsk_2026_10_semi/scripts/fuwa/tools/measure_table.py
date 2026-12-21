@@ -12,7 +12,6 @@ Compare with a tape measure before using the value: the estimator has only been
 checked in simulation. Exits with 1 if no distance could be measured.
 """
 import argparse
-from collections import Counter
 import json
 import os
 from pathlib import Path
@@ -24,57 +23,10 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'perception'))
-from table_edge import estimate_table_edges  # noqa: E402
+from table_edge_reader import (DEPTH_TOPIC, INFO_TOPIC, MIN_VALID, DepthSource, estimate_frames,  # noqa: E402
+                               summarize)
 
-DEPTH_TOPIC = '/head_camera/d435/depth/image_rect_raw/compressedDepth'
-INFO_TOPIC = '/head_camera/d435/depth/camera_info'
-PELVIS = 'pelvis'
-MIN_VALID = 3
-MIN_VALID_RATIO = 0.5
-MAX_SPREAD_M = 0.01
-MAX_EDGE_DISAGREEMENT_M = 0.015
-MAX_HEIGHT_OFFSET_M = 0.05
 MAX_STAMP_AGE_S = 2.0
-
-
-# ------------------------------------------------------------ pure decisions
-def summarize_edge(results, key):
-    """Median, max - min and count of the frames where `key` was measured."""
-    values = [r[key] for r in results if r[key] is not None]
-    enough = len(values) >= max(MIN_VALID, MIN_VALID_RATIO * len(results))
-    return {'median_m': float(np.median(values)) if values else None,
-            'spread_m': float(max(values) - min(values)) if values else None,
-            'valid': len(values), 'frames': len(results), 'usable': enough}
-
-
-def summarize(results, table):
-    """Per-frame estimates -> distance to use (near edge first, else far edge), its source and warnings."""
-    near, far = summarize_edge(results, 'near_m'), summarize_edge(results, 'far_m')
-    from_far = summarize_edge(results, 'near_from_far_m')
-    out = {'near': near, 'far': far, 'near_from_far': from_far, 'near_m': None, 'source': None, 'warnings': []}
-    for name, part in (('near edge', near), ('far edge', from_far)):
-        if part['usable']:
-            if out['source'] is None:
-                out['near_m'], out['source'] = part['median_m'], name
-            if part['spread_m'] > MAX_SPREAD_M:
-                out['warnings'].append(f'{name} varies by {part["spread_m"] * 100:.1f} cm between frames; '
-                                       'is the robot or the table moving?')
-    if near['usable'] and from_far['usable']:
-        gap = from_far['median_m'] - near['median_m']
-        if abs(gap) > MAX_EDGE_DISAGREEMENT_M:
-            out['warnings'].append(f'the two edges disagree by {gap * 100:+.1f} cm; check table_depth_m '
-                                   f'({table["table_depth_m"]:.3f}) and that this is the spread table')
-    # Yaw and height only from frames that measured an edge.
-    seen = [r for r in results if r['near_valid'] or r['far_valid']]
-    out['yaw_deg'] = float(np.degrees(np.median([r['yaw_rad'] for r in seen]))) if seen else None
-    out['table_top_m'] = float(np.median([r['plane_height_m'] for r in seen])) if seen else None
-    if seen:
-        offset = out['table_top_m'] - (table['table_height_m'] - table['pelvis_height_m'])
-        if abs(offset) > MAX_HEIGHT_OFFSET_M:
-            out['warnings'].append(f'table top is {offset * 100:+.1f} cm from the configured height; '
-                                   'check table_height_m and pelvis_height_m')
-    out['reasons'] = dict(Counter(r['reason'].split(' (')[0] for r in results if r['reason']).most_common(3))
-    return out
 
 
 def report(summary):
@@ -99,72 +51,32 @@ def report(summary):
     return lines
 
 
-def pick_frames(frames, limit):
-    """At most `limit` frames, evenly spaced in time."""
-    if len(frames) <= limit:
-        return list(frames)
-    return [frames[i] for i in np.linspace(0, len(frames) - 1, limit).round().astype(int)]
-
-
-def to_metres(encoding, depth, scale):
-    return depth * scale if encoding == '16UC1' else np.asarray(depth, dtype=float)
-
-
-# ------------------------------------------------------------ ROS (subscriptions only)
 def make_reader(depth_topic, info_topic):
-    from cv_bridge import CvBridge
-    from rclpy.duration import Duration
     from rclpy.node import Node
-    from rclpy.qos import qos_profile_sensor_data
-    from rclpy.time import Time
-    from sensor_msgs.msg import CameraInfo
-    from tf2_ros import Buffer, TransformException, TransformListener
-    from camera_images import decode_depth, image_type
-    from cloth_corners_3d_node import matrix_of
 
     class Reader(Node):
         def __init__(self):
             super().__init__('measure_table', enable_rosout=False, start_parameter_services=False)
-            self.messages, self.info = [], None
-            self.bridge = CvBridge()
-            self.tf_buffer = Buffer(cache_time=Duration(seconds=30))
-            self.tf_listener = TransformListener(self.tf_buffer, self)
-            self.create_subscription(image_type(depth_topic), depth_topic, self.messages.append,
-                                     qos_profile_sensor_data)
-            self.create_subscription(CameraInfo, info_topic, lambda m: setattr(self, 'info', m),
-                                     qos_profile_sensor_data)
-
-        def frame(self, msg, scale):
-            """(depth in metres, K, 4x4 pelvis <- optical at the image time). Raises ValueError."""
-            encoding, depth = decode_depth(msg, self.bridge)
-            if depth.shape != (self.info.height, self.info.width):
-                raise ValueError(f'depth {depth.shape} does not match camera_info '
-                                 f'({self.info.height}, {self.info.width})')
-            try:
-                tf = self.tf_buffer.lookup_transform(PELVIS, msg.header.frame_id, Time.from_msg(msg.header.stamp))
-            except TransformException as exc:
-                raise ValueError(f'no TF {PELVIS} <- {msg.header.frame_id}: {exc}') from None
-            T = np.eye(4)
-            T[:3, :3], T[:3, 3] = matrix_of(tf)
-            return to_metres(encoding, depth, scale), np.array(self.info.k).reshape(3, 3), T
+            self.source = DepthSource(self, depth_topic, info_topic)
     return Reader()
 
 
 def collect(node, duration, timeout):
     """Spin until `duration` seconds of depth images have arrived."""
     import rclpy
+    source = node.source
     deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline and not (node.messages and node.info is not None):
+    while time.monotonic() < deadline and not (source.messages and source.info is not None):
         rclpy.spin_once(node, timeout_sec=.1)
-    if not node.messages or node.info is None:
-        missing = [n for n, ok in (('depth image', node.messages), ('camera_info', node.info)) if not ok]
+    if not source.messages or source.info is None:
+        missing = [n for n, ok in (('depth image', source.messages), ('camera_info', source.info)) if not ok]
         raise RuntimeError(f'No {" or ".join(missing)} within {timeout:.0f} s; check the camera and ROS_DOMAIN_ID '
                            f'({os.environ.get("ROS_DOMAIN_ID", "0")})')
-    node.messages.clear()                     # TF may have started after the first images
+    source.messages.clear()                     # TF may have started after the first images
     end = time.monotonic() + duration
     while time.monotonic() < end:
         rclpy.spin_once(node, timeout_sec=.05)
-    messages = list(node.messages)
+    messages = [m for _, m in source.messages]
     end = time.monotonic() + .5               # TF for the last images
     while time.monotonic() < end:
         rclpy.spin_once(node, timeout_sec=.05)
@@ -205,12 +117,7 @@ def main():
     try:
         messages = collect(node, args.duration, args.timeout)
         now = node.get_clock().now().nanoseconds / 1e9
-        frames, errors = [], Counter()
-        for msg in pick_frames(messages, args.max_frames):
-            try:
-                frames.append(node.frame(msg, args.depth_scale))
-            except ValueError as exc:
-                errors[str(exc)] += 1
+        frames, errors = node.source.frames(messages, args.max_frames, args.depth_scale)
     except RuntimeError as exc:
         print(f'FAIL  {exc}')
         return 1
@@ -227,7 +134,7 @@ def main():
     if abs(age) > MAX_STAMP_AGE_S:
         print(f'WARN  images are stamped {age:+.1f} s from now: a rosbag, or clocks out of sync?')
     print(f'{len(messages)} depth images in {args.duration:.1f} s, using {len(frames)}')
-    results = [estimate_table_edges(*f, table) for f in frames]
+    results = estimate_frames(frames, table)
     summary = summarize(results, table)
     print('\n'.join(report(summary)))
     if args.tape_m is not None and summary['near_m'] is not None:
