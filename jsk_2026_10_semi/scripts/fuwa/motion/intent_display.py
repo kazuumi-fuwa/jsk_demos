@@ -9,7 +9,7 @@ import json
 import time
 from functools import wraps
 
-FRAME_TEXT_Z = 0.9  # status text height above the pelvis [m]
+FRAME_TEXT_Z = 0.75  # status text height above the pelvis [m] (just above the head)
 
 # state -> RGBA
 STATES = {
@@ -29,6 +29,26 @@ WALK_COLORS = {'arrow': (1.0, 0.55, 0.1, 1.0), 'nominal': (0.2, 0.9, 0.3, 1.0),
 
 def status_text(stage, state, detail=''):
     return ' | '.join(p for p in (str(stage), str(state), str(detail)) if p)
+
+
+def marker_text(text):
+    """RViz text markers draw a space very wide: put stage | state on line 1, the rest on
+    line 2, and show spaces as '_'. The exact text stays on /fuwa/intent/status."""
+    parts = text.split(' | ')
+    lines = [' | '.join(parts[:2])] + ([' | '.join(parts[2:])] if len(parts) > 2 else [])
+    return '\n'.join(line.replace(' ', '_') for line in lines)
+
+
+def accepted_status(phrase):
+    """(state, detail) to show after the operator typed `phrase` correctly.
+    EXECUTE ... is replaced right away by the execution display."""
+    if phrase.startswith('WALK '):
+        return 'WALKING', 'walking: ' + phrase[5:]
+    if phrase.startswith('EXECUTE '):
+        return 'EXECUTING', 'starting'
+    if phrase == 'SAFE POSE':
+        return 'EXECUTING', 'moving to the safe pose'
+    return 'DONE', 'accepted: ' + phrase
 
 
 def arm_specs(label, start, goals, paths):
@@ -174,7 +194,7 @@ class IntentDisplay:
 
     def _text_spec(self, text, state):
         return {'ns': 'intent/status', 'id': 0, 'type': 'text', 'color': STATES.get(state, STATES['IDLE']),
-                'scale': 0.08, 'points': [[0., 0., FRAME_TEXT_Z]], 'text': text}
+                'scale': 0.07, 'points': [[0., 0., FRAME_TEXT_Z]], 'text': marker_text(text)}
 
     def _status(self, stage, state, detail):
         from std_msgs.msg import String

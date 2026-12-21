@@ -181,17 +181,19 @@ python3 motion/g1_safe_pose.py --mode hardware --execute
 
 ## 10. RViz の意図表示（表示だけ）
 
-実行中に、ロボットが「これから何をするか」を RViz の 1 画面に出す。別端末で `rviz2 -d config/spread_intent.rviz`（Fixed Frame は `pelvis`）。
+実行中に、ロボットが「これから何をするか」を RViz の 1 画面に出す。別端末で、MoveIt と同じ環境（`source tools/setup_environment.bash ...` 済み）から `tools/intent_rviz.bash` を実行する（Fixed Frame は `pelvis`）。MoveIt の表示に必要な SRDF などは move_group のパラメータにしかないため、このスクリプトが起動中の `/move_group` から写して RViz に渡す。`rviz2 -d config/spread_intent.rviz` を直接起動すると、Planning Scene と計画経路の表示が「SRDF を読めない」エラーになる。
 
 | 表示 | 内容 |
 |---|---|
-| 文字（pelvis の上） | `区間 | 状態 | 詳細`。状態の色：PLANNED 青、WAITING 黄（入力待ち。詳細に確認文字列）、EXECUTING 緑（`t=経過/全体 s | lag … rad (関節名)`）、CHECKING 水色、WALKING 橙、DONE 薄緑、ABORTED 赤、IDLE 灰 |
+| 文字（頭の少し上） | 1 行目に `区間 \| 状態`、2 行目に詳細（RViz の文字は空白が極端に広くなるため、空白は `_` で表示する。確認文字列は端末の表示どおりに空白で入力する）。確認文字列を受理した後は、歩行なら WALKING、安全姿勢なら EXECUTING に変わる。状態の色：PLANNED 青、WAITING 黄（入力待ち。詳細に確認文字列）、EXECUTING 緑（`t=経過/全体 s \| lag … rad (関節名)`）、CHECKING 水色、WALKING 橙、DONE 薄緑、ABORTED 赤、IDLE 灰 |
 | 球と線（`intent/arm`） | 最後の区間の把持点。左は青、右は橙。薄い小球が開始点、大きい球が目標点、線が経路（最大 15 点） |
 | 矢印と線（`intent/walk`） | 歩行の向きと距離（床の高さ）。緑の線が歩行後に机の手前端が来るはずの位置、黄の 2 本が許容範囲、灰の線が現在の手前端。机距離の入力が受理されると消える |
 | ロボット・Planning Scene・計画経路 | 実際の関節状態のロボット、机などの衝突物、`/display_planned_path`（ループ再生なし、軌跡あり） |
 | 頭部カメラの深度 | `/head_camera/d435/depth/image_rect_raw` の DepthCloud |
 
-終了すると（正常でも例外でも）予定の表示はすべて消え、灰色の `IDLE | last run: … at … HH:MM:SS` だけが残る。計画や経路が残っていたら、それは古い表示として扱う。
+実行中に止まって復帰メニュー（HOLD / RELEASE / RETRACE / SAFE POSE）に入ると、予定の表示は消え、赤字で `STOPPED (...) - recovery menu in terminal` が出る。続きは端末で選ぶ。
+
+終了すると（正常でも例外でも）予定の表示はすべて消え、計画経路の半透明のロボットも実際のロボットに重ねて見えなくし、灰色の `IDLE | last run: … at … HH:MM:SS` だけが残る。計画や経路が残っていたら、それは古い表示として扱う。
 
 - RViz に出るのは**ロボットが信じている世界**。深度の机と衝突モデルの机がずれていたら止める。
 - この表示は検査・許容値・確認入力の代わりではない。表示が出ても出なくても、動作の判断は従来どおり（`EXECUTE HARDWARE ...` などの入力、各検査）。表示側の失敗は警告を 1 回出すだけで、動作には影響しない。

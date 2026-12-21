@@ -464,7 +464,7 @@ def run_ros(cfg, targets, return_pose=None, execute=None, controllers=None, loca
     from visualization_msgs.msg import Marker
     from g1_reach_cloth_corner import CornerReach
     from cloth_reach_checks import check_start_state
-    from intent_display import IntentDisplay
+    from intent_display import IntentDisplay, accepted_status
 
     class SpreadPlanner(Node):
         wait = CornerReach.wait
@@ -472,9 +472,11 @@ def run_ros(cfg, targets, return_pose=None, execute=None, controllers=None, loca
         action = CornerReach.action
         def confirm(self, phrase):
             # Display only: the wrapped confirm decides, its result is returned unchanged.
+            if phrase == 'SAFE POSE': self.stage = 'SAFE POSE'
             self.intent.status(self.stage, 'WAITING', 'type: ' + phrase)
             result = CornerReach.confirm(self, phrase)
-            if not result: self.intent.status(self.stage, 'ABORTED', 'cancelled: ' + phrase)
+            if result: self.intent.status(self.stage, *accepted_status(phrase))
+            else: self.intent.status(self.stage, 'ABORTED', 'cancelled: ' + phrase)
             return result
         def execute_plan(self, plan):
             self.intent.begin_execution(self.stage, plan, lambda: {k: v[0] for k, v in self.joints.items()})
@@ -636,6 +638,24 @@ def run_ros(cfg, targets, return_pose=None, execute=None, controllers=None, loca
                 marker.scale.x=marker.scale.y=marker.scale.z=1.;marker.color.r=.65;marker.color.g=.4;marker.color.b=.2;marker.color.a=.55
                 marker.points=[mesh.vertices[index] for triangle in mesh.triangles for index in triangle.vertex_indices]
                 self.table_marker.publish(marker)
+        def clear_planned_path(self):
+            # Display only: RViz keeps showing the last planned path (a ghost robot at its end pose).
+            # A one-point path at the current joint state makes the ghost coincide with the robot.
+            try:
+                from moveit_msgs.msg import RobotTrajectory
+                from trajectory_msgs.msg import JointTrajectoryPoint
+                names = list(self.joints)
+                if not names: return
+                positions = [float(self.joints[n][0]) for n in names]
+                msg = DisplayTrajectory(); msg.model_id = 'g1'
+                msg.trajectory_start.joint_state.name = names
+                msg.trajectory_start.joint_state.position = positions
+                path = RobotTrajectory(); path.joint_trajectory.joint_names = names
+                path.joint_trajectory.points = [JointTrajectoryPoint(positions=positions)]
+                msg.trajectory = [path]
+                self.display.publish(msg)
+            except Exception as exc:
+                self.get_logger().warn(f'Intent display: planned path not cleared ({exc!r})')
         def show_intent(self, name, plans):
             # Display only; any failure here is swallowed and never reaches the caller.
             try:
@@ -751,6 +771,7 @@ def run_ros(cfg, targets, return_pose=None, execute=None, controllers=None, loca
         raise
     finally:
         try:
+            node.clear_planned_path()
             node.intent.close(node.stage, outcome)
             for _ in range(6): rclpy.spin_once(node, timeout_sec=.05)
         except Exception: pass
