@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Everything for watching the sequence without the robot, in one terminal:
-# mock MoveIt + simulation/mock_world.py + RViz + rqt (recognition monitor), then the sequence itself.
+# mock MoveIt + simulation/mock_world.py (MuJoCo window: cloth and fingers) + RViz + rqt (recognition monitor), then the sequence itself.
 #   tools/sim_debug.bash                          whole flow (--fetch)
 #   tools/sim_debug.bash --nominal-walk           further options for g1_spread_sequence.py
 #   WORLD_ARGS='--turn-scale 0.93 --walk-scale 1.05' tools/sim_debug.bash     walk and turn badly
+#   WORLD_ARGS='--grip fingers' tools/sim_debug.bash      hold the cloth by finger friction only
+#   PHYSICS=0 tools/sim_debug.bash                without MuJoCo: a flat cloth that passes through things
 #   VIEW=0 tools/sim_debug.bash                   no windows
 # Local domain only; never talks to the robot. Stops only what it started.
 set -eo pipefail
@@ -26,6 +28,14 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 start moveit ros2 launch ./launch/g1_local_moveit.launch.py rviz:=false
+if [[ "${PHYSICS:-1}" != 0 && ! -d simulation/.venv ]]; then
+    echo "simulation/.venv (MuJoCo) is missing: running with a flat cloth, without physics." >&2
+    PHYSICS=0
+fi
+if [[ "${PHYSICS:-1}" != 0 ]]; then
+    if [[ "${VIEW:-1}" != 0 ]]; then WORLD_ARGS="--view $WORLD_ARGS"; fi
+    WORLD_ARGS="--physics $WORLD_ARGS"
+fi
 # shellcheck disable=SC2086
 start world python3 simulation/mock_world.py $WORLD_ARGS
 start monitor python3 tools/perception_monitor.py
@@ -49,8 +59,13 @@ cfg = yaml.safe_load(open(sys.argv[1]))
 manager = cfg['Visualization Manager']
 manager['Global Options']['Fixed Frame'] = 'map'
 for display in manager['Displays']:
-    if display['Class'] == 'moveit_rviz_plugin/Trajectory':
+    # MoveIt keeps the table and the stand relative to the robot: they would turn with it. mock_world
+    # draws them (white outlines) and the real ones instead.
+    if display['Class'] in ('moveit_rviz_plugin/Trajectory', 'moveit_rviz_plugin/PlanningScene',
+                            'rviz_default_plugins/Marker', 'rviz_default_plugins/DepthCloud'):
         display['Enabled'] = False
+    if display['Name'].startswith('Intent'):
+        display['Namespaces'] = {'intent/walk': False, 'intent/arm': True, 'intent/status': True}
     if display['Class'] == 'rviz_default_plugins/Grid':
         display['Offset'] = {'X': 0, 'Y': 0, 'Z': 0}
 manager['Views']['Current'].update({'Distance': 4.2, 'Focal Point': {'X': .5, 'Y': -.4, 'Z': .6}})

@@ -7,14 +7,17 @@ SIMULATION ONLY (refuses the hardware domain). Publishes
   the head camera's colour and depth images             boxes only, no robot arms in the picture
   /cloth/corners_3d, /cloth/corners_debug, /grounded_sam2/debug_image
 The cloth corners are computed from the known cloth, NOT recognised: this does not test SAM2 or the
-corner detector. The table distance IS estimated from the depth image by the real code. The cloth is
-a flat box, without physics. --walk-scale / --turn-scale make the robot walk or turn wrongly.
+corner detector. The table distance IS estimated from the depth image by the real code.
+--walk-scale / --turn-scale make the robot walk or turn wrongly.
+--physics: MuJoCo simulates the cloth, its contacts and the fingers (cloth_physics.py), and the camera
+sees the arms and the draped cloth. Without it the cloth is a flat box that passes through everything.
+The white outlines in RViz are where the script believes the table and the stand to be.
 """
 import argparse
 import json
 import math
+import multiprocessing
 import os
-import threading
 import time
 
 import cv2
@@ -28,6 +31,7 @@ K_DEPTH = np.array([[193.1, 0., 159.2], [0., 193.1, 119.9], [0., 0., 1.]])
 OPTICAL = 'mock_d435_optical_frame'
 R_LINK_OPTICAL = np.array([[0., 0., 1.], [-1., 0., 0.], [0., -1., 0.]])
 CLOTH = (235, 130, 40)
+GRASP_OFFSET = (.245, 0., 0.)       # wrist -> pads
 
 
 def rotz(a):
@@ -97,12 +101,84 @@ def project(points, T_map_cam, K=K_COLOUR):
     return uv, (local[:, 2] > .05) & (uv >= 0).all(1) & (uv < [W, H]).all(1)
 
 
-def run_quietly(executor):
+def seen_from(points, T_map_cam, K, depth, tolerance=.03):
+    """Which map points the depth image shows, i.e. are not hidden behind a hand."""
+    uv, inside = project(points, T_map_cam, K)
+    z = ((np.asarray(points) - T_map_cam[:3, 3]) @ T_map_cam[:3, :3])[:, 2]
+    out = []
+    for (u, v), d, ok in zip(uv, z, inside):
+        patch = depth[max(0, int(v) - 1):int(v) + 2, max(0, int(u) - 1):int(u) + 2] if ok else np.empty(0)
+        out.append(bool(patch.size and np.abs(patch - d).min() < tolerance))
+    return np.array(out)
+
+
+def outline(vertices, triangles):
+    """Edges (pairs of points) of a triangle mesh, without the ones inside a flat face."""
+    V, normals = np.asarray(vertices, float), {}
+    for tri in triangles:
+        n = np.cross(V[tri[1]] - V[tri[0]], V[tri[2]] - V[tri[0]])
+        n = n / (np.linalg.norm(n) or 1.)
+        for a, b in ((0, 1), (1, 2), (2, 0)):
+            key = tuple(sorted((tuple(V[tri[a]].round(5)), tuple(V[tri[b]].round(5)))))
+            normals.setdefault(key, []).append(n)
+    return [edge for edge, ns in normals.items() if len(ns) < 2 or abs(np.dot(ns[0], ns[1])) < .999]
+
+
+def box_edges(size):
+    half = np.array(size) / 2
+    ends = np.array(np.meshgrid(*[(-h, h) for h in half])).reshape(3, -1).T
+    return [(a, b) for i, a in enumerate(ends) for b in ends[i + 1:] if np.count_nonzero(a != b) == 1]
+
+
+def rotation(q):
+    x, y, z, w = q.x, q.y, q.z, q.w
+    return np.array([[1-2*(y*y+z*z), 2*(x*y-z*w), 2*(x*z+y*w)], [2*(x*y+z*w), 1-2*(x*x+z*z), 2*(y*z-x*w)],
+                     [2*(x*z-y*w), 2*(y*z+x*w), 1-2*(x*x+y*y)]])
+
+
+def legs(shared, pelvis_z, walk_scale, turn_scale):
+    """Walks on /cmd_vel. In its own process: neither the drawing nor the physics may delay a command.
+    shared: x, y, yaw, forward speed, turn speed (read by the room)."""
+    import rclpy
+    from geometry_msgs.msg import TransformStamped, Twist
+    from rclpy.node import Node
+    from tf2_ros import TransformBroadcaster
+
+    class Legs(Node):
+        def __init__(self):
+            super().__init__('mock_legs')
+            self.robot, self.command, self.clock_s = (0., 0., 0.), (0., 0.), time.monotonic()
+            self.tf = TransformBroadcaster(self)
+            self.create_subscription(Twist, '/cmd_vel', self.on_command, 10)
+            self.create_timer(.01, self.step)
+
+        def on_command(self, msg):
+            self.advance()
+            self.command = msg.linear.x * walk_scale, msg.angular.z * turn_scale
+
+        def advance(self):
+            now = time.monotonic()
+            self.robot = drive(self.robot, *self.command, now - self.clock_s)
+            self.clock_s = now
+
+        def step(self):
+            self.advance()
+            shared[:] = [*self.robot, *self.command]
+            x, y, a = self.robot
+            t = TransformStamped()
+            t.header.stamp = self.get_clock().now().to_msg()
+            t.header.frame_id, t.child_frame_id = 'map', 'world'
+            t.transform.translation.x, t.transform.translation.y, t.transform.translation.z = x, y, pelvis_z
+            t.transform.rotation.z, t.transform.rotation.w = math.sin(a / 2), math.cos(a / 2)
+            self.tf.sendTransform(t)
+
+    rclpy.init()
     try:
-        executor.spin()
+        rclpy.spin(Legs())
+    except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):
+        pass
     except Exception:
-        import rclpy
-        if rclpy.ok():
+        if rclpy.ok():      # publishing during shutdown is no error
             raise
 
 
@@ -118,6 +194,11 @@ def arguments():
     p.add_argument('--walk-scale', type=float, default=1., help='walked / commanded distance')
     p.add_argument('--turn-scale', type=float, default=1., help='turned / commanded angle')
     p.add_argument('--depth-noise', type=float, default=.004, help='sigma as a fraction of the depth')
+    p.add_argument('--physics', action='store_true', help='simulate the cloth and the fingers with MuJoCo')
+    p.add_argument('--grip', choices=('fixed', 'fingers'), default='fixed',
+                   help='with --physics: fix the cloth to the closed hands, or hold it by finger friction only')
+    p.add_argument('--view', action='store_true', help='with --physics: open the MuJoCo window')
+    p.add_argument('--record', metavar='PATH', help='with --physics: write the motion to PATH.npz and PATH.mjb')
     p.add_argument('--config', default='config/spread_measured.yaml')
     return p.parse_args()
 
@@ -126,17 +207,18 @@ def main():
     args = arguments()
     if os.environ.get('ROS_DOMAIN_ID') in (None, '0', '164') or os.environ.get('ROS_LOCALHOST_ONLY') != '1':
         raise SystemExit('Simulation only: source tools/setup_environment.bash local first')
+    if args.physics:
+        os.environ.setdefault('MUJOCO_GL', 'egl')      # camera pictures without a window
     import rclpy
     import yaml
     from cv_bridge import CvBridge
-    from geometry_msgs.msg import Point32, PolygonStamped, TransformStamped, Twist
-    from rclpy.executors import SingleThreadedExecutor
+    from geometry_msgs.msg import Point, Point32, PolygonStamped, TransformStamped
     from rclpy.node import Node
     from rclpy.time import Time
-    from sensor_msgs.msg import CameraInfo, CompressedImage, Image
-    from std_msgs.msg import String
-    from tf2_ros import (Buffer, StaticTransformBroadcaster, TransformBroadcaster, TransformException,
-                         TransformListener)
+    from moveit_msgs.msg import PlanningScene
+    from sensor_msgs.msg import CameraInfo, CompressedImage, Image, JointState
+    from std_msgs.msg import ColorRGBA, String
+    from tf2_ros import (Buffer, StaticTransformBroadcaster, TransformException, TransformListener)
     from visualization_msgs.msg import Marker, MarkerArray
     m = yaml.safe_load(open(args.config))['measured']
     pelvis_z, size, top = m['pelvis_height_m'], m['cloth_width_m'], m['table_height_m']
@@ -149,38 +231,29 @@ def main():
     room = (furniture(table_mid, table_yaw, m['table_depth_m'], m['table_front_width_m'], top, (60, 110, 160)) +
             furniture(cloth_mid - .05 * ahead, stand_yaw, length + .10, size + .10, args.stand_height, (90, 150, 90)))
 
-    class Legs(Node):
-        """Walks. In its own thread: drawing the pictures must not delay the commands."""
-        def __init__(self):
-            super().__init__('mock_legs')
-            self.robot, self.command, self.clock_s = (0., 0., 0.), (0., 0.), time.monotonic()
-            self.tf = TransformBroadcaster(self)
-            self.create_subscription(Twist, '/cmd_vel', self.on_command, 10)
-            self.create_timer(.02, self.step)
+    context = multiprocessing.get_context('spawn')
+    shared = context.Array('d', 5)
+    physics, k_colour, k_depth = None, K_COLOUR, K_DEPTH
+    pick = yaml.safe_load(open('config/spread_walk.yaml'))['pick']
+    if args.physics:
+        from cloth_physics import ClothPhysics
+        camera = {**yaml.safe_load(open('simulation/config/camera_visibility.yaml'))['camera'], 'size': (W, H)}
+        # MuJoCo's camera looks through the middle of the picture.
+        k_colour, k_depth = (np.array([[f, 0., (W - 1) / 2], [0., f, (H - 1) / 2], [0., 0., 1.]])
+                             for f in (K_COLOUR[1, 1], K_DEPTH[1, 1]))
+        physics = ClothPhysics(room, cloth_mid, stand_yaw, args.stand_height, (length, size),
+                               (pick['inset_depth_m'], pick['inset_side_m']), pelvis_z, GRASP_OFFSET,
+                               pick['hands']['positions'], shared, args.view, camera)
 
-        def on_command(self, msg):
-            self.advance()
-            self.command = msg.linear.x * args.walk_scale, msg.angular.z * args.turn_scale
-
-        def advance(self):
-            now = time.monotonic()
-            self.robot = drive(self.robot, *self.command, now - self.clock_s)
-            self.clock_s = now
-
-        def step(self):
-            self.advance()
-            x, y, a = self.robot
-            t = TransformStamped()
-            t.header.stamp = self.get_clock().now().to_msg()
-            t.header.frame_id, t.child_frame_id = 'map', 'world'
-            t.transform.translation.x, t.transform.translation.y, t.transform.translation.z = x, y, pelvis_z
-            t.transform.rotation.z, t.transform.rotation.w = math.sin(a / 2), math.cos(a / 2)
-            self.tf.sendTransform(t)
+    if args.record and physics:
+        physics.recording = []
 
     class World(Node):
-        def __init__(self, legs):
+        def __init__(self):
             super().__init__('mock_world')
-            self.legs, self.robot, self.cloth = legs, legs.robot, 'stand'
+            self.robot, self.cloth = (0., 0., 0.), 'stand'
+            if physics:
+                self.create_subscription(JointState, '/joint_states', self.on_joints, 10)
             self.bridge, self.rng = CvBridge(), np.random.default_rng(0)
             self.fixed = StaticTransformBroadcaster(self)
             self.buffer = Buffer()
@@ -198,12 +271,22 @@ def main():
             self.corners, self.debug = pub(PolygonStamped, '/cloth/corners_3d'), pub(Image, '/cloth/corners_debug')
             self.mask, self.markers = pub(Image, '/grounded_sam2/debug_image'), pub(MarkerArray, '/fuwa/mock/markers')
             self.create_subscription(String, '/fuwa/intent/status', self.on_status, 10)
+            self.create_subscription(PlanningScene, '/monitored_planning_scene', self.on_scene, 10)
+            self.believed, self.belief_lines, self.walked, self.halfway = {}, [], None, False
             self.create_timer(.25, self.look)
 
         def on_status(self, msg):
             """The cloth changes hands when the operator says so."""
             status = json.loads(msg.data)
             detail, stage = status['detail'], status['stage']
+            if status['state'] == 'WALKING':
+                # APPROACH stops halfway to measure; the script's table is already at the end of the walk.
+                self.halfway = detail.startswith('walking: APPROACH 0')
+            if physics:
+                physics.say(f'{stage}  {status["state"]}\n{detail}')
+                if stage.startswith('GRASP') and ('GRASP CLOTH' in detail or 'held' in detail):
+                    physics.fingers(pick['hands']['positions'], pick['hands']['duration_s'])
+            before = self.cloth
             for phrase, where in (('CLOTH ATTACHED', 'hands'), ('CLOTH GRASPED', 'hands'), ('HANDS OPEN', 'table'),
                                   ('CLOTH DETACHED', 'gone'), ('OPEN BOTH HANDS', 'gone')):
                 if detail == 'accepted: ' + phrase:
@@ -213,6 +296,47 @@ def main():
                 self.cloth = 'hands'
             if self.cloth == 'hands' and stage.startswith(('RAISE', 'WALK_BACK')):
                 self.cloth = 'table'
+            if physics and self.cloth != before:
+                if self.cloth == 'hands' and args.grip == 'fixed':
+                    physics.grip()
+                elif self.cloth != 'hands':
+                    physics.release()
+                    physics.fingers([0.] * 6, 1.)
+
+        def on_joints(self, msg):
+            physics.follow(dict(zip(msg.name, msg.position)))
+
+        def on_scene(self, msg):
+            for o in msg.world.collision_objects:
+                if o.operation == o.REMOVE:
+                    self.believed.pop(o.id, None)
+                    continue
+                p = o.pose
+                T = pose(rotation(p.orientation), [p.position.x, p.position.y, p.position.z])
+                lines = []
+                for shape, at in [*zip(o.primitives, o.primitive_poses), *zip(o.meshes, o.mesh_poses)]:
+                    if hasattr(shape, 'triangles'):
+                        edges = outline([[v.x, v.y, v.z] for v in shape.vertices], [t.vertex_indices for t in shape.triangles])
+                    elif shape.type == shape.BOX:
+                        edges = box_edges(shape.dimensions)
+                    else:
+                        continue
+                    A = T @ pose(rotation(at.orientation), [at.position.x, at.position.y, at.position.z])
+                    lines += [A[:3, :3] @ np.array(q) + A[:3, 3] for edge in edges for q in edge]
+                if lines and o.id != 'floor':
+                    self.believed[o.id] = np.array(lines)
+
+        def update_belief(self):
+            """The script moves its table before the robot walks there, and the table is stored relative to
+            the robot. Drawn as it is, it would jump ahead and turn with the robot. So: only after a walk."""
+            if any(shared[3:]):
+                self.walked = time.monotonic()
+                return
+            first = not self.belief_lines and self.believed and self.walked is None
+            if first or (self.walked and not self.halfway and time.monotonic() - self.walked > .3):
+                x, y, a = self.robot
+                self.belief_lines = [p @ rotz(a).T + [x, y, pelvis_z] for p in self.believed.values()]
+                self.walked = None
 
         def body(self, frame):
             """map <- frame, from the pretend robot pose and the joint-state TF."""
@@ -231,7 +355,7 @@ def main():
                 mid = np.array(table_mid) + rotz(table_yaw)[:2, 0] * m['table_depth_m'] / 2
                 return np.array([*mid, top + .003]), (m['table_depth_m'], size, .006), table_yaw, CLOTH
             if self.cloth == 'hands':
-                grips = [self.body(f'{s}_wrist_yaw_link') @ [.245, 0., 0., 1.] for s in ('left', 'right')]
+                grips = [self.body(f'{s}_wrist_yaw_link') @ [*GRASP_OFFSET, 1.] for s in ('left', 'right')]
                 mid = np.mean(grips, 0)[:3]
                 local = rotz(-table_yaw) @ (mid - [*table_mid, 0.])
                 over = -.05 < local[0] < m['table_depth_m'] and abs(local[1]) < .5
@@ -240,14 +364,20 @@ def main():
                         self.robot[2], CLOTH)
 
         def look(self):
-            self.robot = self.legs.robot      # one pose for the whole picture
+            self.robot = tuple(shared[:3])      # one pose for the whole picture
+            self.update_belief()
             try:
-                T, cloth = self.body(OPTICAL), self.cloth_box()
+                T, cloth = self.body(OPTICAL), None if physics else self.cloth_box()
             except TransformException as exc:
                 self.get_logger().warn(f'waiting for the robot TF: {exc}', throttle_duration_sec=5)
                 return
-            boxes = room + ([cloth] if cloth else [])
-            image, depth = render(boxes, T, K_COLOUR)[0], render(boxes, T, K_DEPTH)[1]
+            if physics:
+                if physics.fault:
+                    raise RuntimeError(physics.fault)
+                image, depth, T = physics.pictures(k_colour[1, 1], k_depth[1, 1])
+            else:
+                boxes = room + ([cloth] if cloth else [])
+                image, depth = render(boxes, T, k_colour)[0], render(boxes, T, k_depth)[1]
             stamp = self.get_clock().now().to_msg()
 
             def head(msg, frame=OPTICAL):
@@ -260,19 +390,25 @@ def main():
                                                      data=b'\0' * 12 + cv2.imencode('.png', mm)[1].tobytes())))
             self.rgb.publish(head(CompressedImage(format='bgr8; jpeg compressed bgr8',
                                                   data=cv2.imencode('.jpg', image)[1].tobytes())))
-            for publisher, K in zip(self.infos, (K_COLOUR, K_DEPTH)):
+            for publisher, K in zip(self.infos, (k_colour, k_depth)):
                 info = CameraInfo(width=W, height=H, distortion_model='plumb_bob', d=[0.] * 5)
                 info.k = K.ravel().tolist()
                 info.p = [K[0, 0], 0., K[0, 2], 0., 0., K[1, 1], K[1, 2], 0., 0., 0., 1., 0.]
                 info.r = np.eye(3).ravel().tolist()
                 publisher.publish(head(info))
             mask, debug = image.copy(), image.copy()
-            is_cloth = (image[..., 0] > 1.6 * image[..., 1]) & (image[..., 0] > 120)
+            is_cloth = (image[..., 0] > 1.3 * image[..., 1]) & (image[..., 0] > 120)
             mask[is_cloth] = (.5 * mask[is_cloth] + [0, 110, 0]).astype(np.uint8)
             if self.cloth == 'stand':
-                centre, (l, w, _), yaw, _ = cloth
-                points = [centre + rotz(yaw) @ [sx * l / 2, sy * w / 2, 0.] for sx, sy in ((1, 1), (-1, 1), (-1, -1), (1, -1))]
-                uv, seen = project(points, T)
+                if physics:
+                    points = physics.corners()
+                    uv, seen = project(points, T, k_colour)
+                    seen = seen & seen_from(points, T, k_depth, depth)
+                else:
+                    centre, (l, w, _), yaw, _ = cloth
+                    points = [centre + rotz(yaw) @ [sx * l / 2, sy * w / 2, 0.]
+                              for sx, sy in ((1, 1), (-1, 1), (-1, -1), (1, -1))]
+                    uv, seen = project(points, T)
                 for (u, v), ok in zip(uv, seen):
                     if ok:
                         cv2.circle(debug, (int(u), int(v)), 5, (0, 0, 255), 2)
@@ -293,19 +429,42 @@ def main():
                 k.color.b, k.color.g, k.color.r = (float(c) / 255 for c in colour)
                 k.color.a = 1.
                 out.markers.append(k)
+            for ns, kind, points, colour in (
+                    ('cloth', Marker.TRIANGLE_LIST, physics.vertices()[physics.triangles().ravel()] if physics else (), CLOTH),
+                    ('believed', Marker.LINE_LIST, [p for lines in self.belief_lines for p in lines], (255, 255, 255))):
+                if len(points):
+                    k = head(Marker(ns=ns, type=kind), 'map')
+                    k.pose.orientation.w = 1.
+                    k.points = [Point(x=float(p[0]), y=float(p[1]), z=float(p[2])) for p in points]
+                    k.scale.x = k.scale.y = k.scale.z = 1. if ns == 'cloth' else .008
+                    k.color.b, k.color.g, k.color.r = (c / 255 for c in colour)
+                    k.color.a = 1.
+                    if ns == 'cloth':      # own shading: RViz draws the back of a triangle black
+                        tri = np.asarray(points).reshape(-1, 3, 3)
+                        n = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+                        n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+                        for light in np.repeat(.5 + .5 * np.abs(n @ [.36, .48, .8]), 3):
+                            k.colors.append(ColorRGBA(r=CLOTH[2] / 255 * light, g=CLOTH[1] / 255 * light,
+                                                      b=CLOTH[0] / 255 * light, a=1.))
+                    out.markers.append(k)
             self.markers.publish(out)
 
+    walking = context.Process(target=legs, args=(shared, pelvis_z, args.walk_scale, args.turn_scale), daemon=True)
+    walking.start()
     rclpy.init()
-    legs, walking = Legs(), SingleThreadedExecutor()
-    walking.add_node(legs)
-    threading.Thread(target=run_quietly, args=(walking,), daemon=True).start()
     try:
-        rclpy.spin(World(legs))
+        rclpy.spin(World())
     except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):
         pass
     except Exception:
         if rclpy.ok():      # publishing during shutdown is no error
             raise
+    finally:
+        if physics:
+            physics.stop = True
+            time.sleep(.2)
+            if args.record:
+                physics.save(args.record)
 
 
 if __name__ == '__main__':

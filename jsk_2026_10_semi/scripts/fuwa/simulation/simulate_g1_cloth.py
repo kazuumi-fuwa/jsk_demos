@@ -71,7 +71,7 @@ def source_robot(config):
     return mjcf,assets,srdf,-min(bottom)
 
 
-def build_scene(config, cloth_cfg, include_cloth=True, include_waist=False, scene_editor=None, include_hands=False):
+def build_scene(config, cloth_cfg, include_cloth=True, include_waist=False, scene_editor=None, include_hands=False, extra_joints=()):
     robot,assets,srdf,foot_height=source_robot(config)
     robot_world=robot.find('worldbody'); pelvis=robot_world.find("body[@name='pelvis']")
     if pelvis is None: raise RuntimeError('No pelvis body in generated robot')
@@ -115,7 +115,7 @@ def build_scene(config, cloth_cfg, include_cloth=True, include_waist=False, scen
     data=mujoco.MjData(model); qa,_,js=joint_indices(model)
     if not np.all(model.jnt_limited[js]) or not np.all(np.isfinite(model.jnt_range[js])) or np.any(model.jnt_range[js,0] >= model.jnt_range[js,1]):
         raise ValueError('Every arm joint must have finite valid position limits')
-    extra=[model.joint(i).name for i in range(model.njnt) if model.joint(i).name not in ARM_NAMES and not (include_waist and model.joint(i).name in WAIST_NAMES) and not (include_hands and (model.joint(i).name or '').startswith(('L_','R_'))) and not (include_cloth and (model.body(model.jnt_bodyid[i]).name or '').startswith('cloth_'))]
+    extra=[model.joint(i).name for i in range(model.njnt) if model.joint(i).name not in extra_joints and model.joint(i).name not in ARM_NAMES and not (include_waist and model.joint(i).name in WAIST_NAMES) and not (include_hands and (model.joint(i).name or '').startswith(('L_','R_'))) and not (include_cloth and (model.body(model.jnt_bodyid[i]).name or '').startswith('cloth_'))]
     if extra: raise RuntimeError(f'Unexpected non-arm joints: {extra}')
     if include_waist:
         for name in WAIST_NAMES:
