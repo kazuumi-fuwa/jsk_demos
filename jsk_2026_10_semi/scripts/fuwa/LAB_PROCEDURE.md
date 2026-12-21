@@ -119,11 +119,12 @@ python3 tools/measure_table.py --save --tape-m <メジャーの値>   # 机を 0
 | 開始時（任意） | `--near-m camera` で測る。`USE CAMERA NEAR 0.953` と入力すると使う |
 | 布へ近づいた後（`--approach`） | カメラの値と、指令距離から計算した値を表示。Enter = 計算値、`CAMERA` = カメラ、数値 = メジャー |
 | APPROACH の途中（机まで 0.60 m） | いったん止まって測り、残りの距離を計算し直す。`WALK APPROACH REST 0.242 m` のような確認文字列で歩く |
-| APPROACH の後 | 布で机が隠れるので、ふつうは測れない。メジャーで入力する |
-| LOWER の後 | 入力した値と 2 cm を超えて違うと警告し、`CONTINUE DRAW` と入力しなければ DRAW の前に止まる |
+| APPROACH の後 | 布で机が隠れるので、ふつうは測れない。途中（0.60 m）で測れていれば、`ESTIMATE` で「途中の値 − 残りの歩行距離」を仮に使う |
+| LOWER の後 | 机がまた見えるので測り直す。`ESTIMATE` を使ったときは、`CAMERA` かメジャーの値に必ず置き換える。値を入力していたときは、2 cm を超えて違う場合だけ聞く（`CAMERA`、メジャーの値、`CONTINUE DRAW` = 入力した値のまま）。Enter だけなら DRAW の前に止まる |
 | DRAW の後 | 測れたときだけ `CAMERA` を選べる。選ぶと測り直し、表示値と 1 cm 以内なら使う |
+| WALK_BACK の後 | 同上。机に布が載っていても手前の縁は見える（シミュレーションでは布の垂れの分、1.0〜1.3 cm 近く出る） |
 
-- **メジャーとの比較に合格するまで、`CAMERA` は入力しない。** APPROACH の残りの距離は、測れるとカメラの値で計算される。`Remaining APPROACH walk: ... (camera; commanded 0.210 m)` の 2 つの距離が大きく違うときは確認文字列を入力しない。途中で止めずに従来どおり一度に歩かせるには、`config/spread_walk.yaml` の `camera_checkpoint_near_m` を消す。
+- **メジャーとの比較（最初の 1 回だけ。カメラの取り付けや TF を変えたらやり直す）に合格するまで、`CAMERA`・`ESTIMATE` は入力しない。** 合格した後は、測れている限りメジャーは要らない。 APPROACH の残りの距離は、測れるとカメラの値で計算される。`Remaining APPROACH walk: ... (camera; commanded 0.210 m)` の 2 つの距離が大きく違うときは確認文字列を入力しない。途中で止めずに従来どおり一度に歩かせるには、`config/spread_walk.yaml` の `camera_checkpoint_near_m` を消す。
 - 予想と 10 cm 以上違う、ばらつきが 1 cm を超える、天板の高さが設定と 5 cm 以上違う、のどれかなら `NOT usable` と表示し、選べない。高さの警告が出るときは `pelvis_height_m` を実測して直す（2026-11-11 の録画では約 0.84 m、設定は 0.80 m）。
 - カメラが映らない・TF がないときは `no estimate` と表示し、今までどおりメジャーの入力で続ける。
 

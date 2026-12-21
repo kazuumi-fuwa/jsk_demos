@@ -41,7 +41,7 @@ class FakeRobot(spread.WalkSession):
                     'sequence': {'walk': walk},
                     'planning': {'pelvis_height': {'tolerance': 1e-6}, 'position_tolerance': .01}}
         self.opt, self.execute, self.check = OPT, execute, spread.execution_check(OPT)
-        self.table_reader, self.answers = reader, list(answers)
+        self.table_reader, self.answers, self.table_estimated = reader, list(answers), False
         self.walks, self.prompts, self.rows, self.sweeps, self.confirmed = [], [], [], [], []
         hands = {'left': [0., 0., 0.], 'right': [0., 0., 0.]}
         self.node = SimpleNamespace(fk=lambda s: hands, scene_snapshot=lambda: '{}', confirm=self.confirm)
@@ -89,13 +89,27 @@ class ApproachTests(unittest.TestCase):
         self.assertEqual(robot.walks, [('APPROACH', .36), ('APPROACH REST', .242)])
         self.assertEqual(robot.sweeps, [(.96, .36)])       # whole walk checked before moving, as without a camera
         self.assertEqual((row['near_m'], row['near_source'], row['camera_near_m']), (.392, 'operator', None))
-        self.assertNotIn('CAMERA', robot.prompts[-1])      # nothing seen after APPROACH: tape only
+        self.assertNotIn('CAMERA', robot.prompts[-1])
 
     def test_without_an_estimate_the_commanded_rest_is_walked(self):
         robot = FakeRobot(FakeReader(seen(None), seen(None)), ['0.39'])
         robot.run()
         self.assertEqual(robot.walks, [('APPROACH', .36), ('APPROACH REST', .21)])
         self.assertEqual(len(robot.prompts), 1)
+
+    def test_estimate_after_a_measured_checkpoint(self):
+        robot = FakeRobot(FakeReader(seen(.632), seen(None)), ['ESTIMATE'])
+        row = robot.run()
+        self.assertIn('ESTIMATE to use 0.390', robot.prompts[-1])
+        self.assertEqual((row['near_m'], row['near_source'], robot.table_estimated), (.39, 'estimate', True))
+
+    def test_no_estimate_without_a_measured_checkpoint(self):
+        for estimates in ((seen(None), seen(None), seen(None)),       # nothing measured on the way
+                          (seen(.6), seen(.45, False), seen(None))):  # camera contradicts the estimate
+            robot = FakeRobot(FakeReader(*estimates), ['ESTIMATE', '0.39'])
+            self.assertEqual(robot.run()['near_source'], 'operator')
+            self.assertNotIn('ESTIMATE', robot.prompts[0])
+            self.assertFalse(robot.table_estimated)
 
     def test_unusable_checkpoint_distance_asks_the_operator(self):
         for answer, rest in (('0.65', .26), ('', .21)):
@@ -157,30 +171,42 @@ class PromptTests(unittest.TestCase):
         robot, row = self.draw(FakeReader(seen(.105), seen(.105)), ['', '0.10'])
         self.assertEqual((len(robot.prompts), row['near_m']), (2, .10))
 
-    def test_walking_back_never_uses_the_camera(self):
-        reader = FakeReader()
-        robot = FakeRobot(reader, ['0.80'], near=.11)
-        robot.run(step=OPT['return']['walk_back'], nominal=.80)
-        robot = FakeRobot(reader, ['0.39'], near=.11)
-        robot.run('DRAW', nominal=.39)
-        self.assertEqual(reader.expected, [])
+    def test_walking_back_offers_the_camera_but_never_an_estimate(self):
+        step = OPT['return']['walk_back']
+        robot = FakeRobot(FakeReader(seen(.79), seen(.79)), ['CAMERA'], near=.11)
+        self.assertEqual(robot.run(step=step, nominal=.80)['near_source'], 'camera')
+        self.assertEqual(robot.walks, [('WALK_BACK', -.69)])
+        robot = FakeRobot(FakeReader(seen(None), seen(None)), ['ESTIMATE', '0.80'], near=.11)
+        self.assertEqual(robot.run(step=step, nominal=.80)['near_source'], 'operator')
 
 
 class AfterLowerTests(unittest.TestCase):
-    def test_agreement_or_no_view_continues_silently(self):
-        for value in (seen(None), seen(.409), seen(.371)):
-            robot = FakeRobot(FakeReader(value), near=.39)
-            robot.check_after_lower()
-            self.assertEqual(robot.confirmed, [])
-        FakeRobot(None).check_after_lower()
+    def check(self, reader, answers=(), estimated=False):
+        robot = FakeRobot(reader, answers, near=.39)
+        robot.table_estimated = estimated
+        with patch.object(spread, 'ask', robot.answer):
+            robot.check_after_lower(STATE)
+        return robot, robot.cfg['measured_table']['near_edge_distance_m']
 
-    def test_disagreement_needs_a_confirmation(self):
-        robot = FakeRobot(FakeReader(seen(.415)), ['CONTINUE DRAW'], near=.39)
-        robot.check_after_lower()
-        self.assertEqual(robot.confirmed, ['CONTINUE DRAW'])
+    def test_entered_value_that_agrees_or_cannot_be_checked_is_kept(self):
+        for reader in (FakeReader(seen(None)), FakeReader(seen(.409)), FakeReader(seen(.371)), None):
+            robot, near = self.check(reader)
+            self.assertEqual((robot.prompts, near), ([], .39))
+
+    def test_disagreement_is_resolved_by_the_operator(self):
+        for answers, near in ((['CONTINUE DRAW'], .39), (['CAMERA'], .415), (['0.41'], .41), (['x', '0.41'], .41)):
+            self.assertEqual(self.check(FakeReader(seen(.415), seen(.415)), answers)[1], near)
         for value in (seen(.415), seen(.60, False)):
             with self.assertRaisesRegex(RuntimeError, 'before DRAW'):
-                FakeRobot(FakeReader(value), [''], near=.39).check_after_lower()
+                self.check(FakeReader(value), [''])
+
+    def test_estimate_is_always_replaced_by_a_measurement(self):
+        robot, near = self.check(FakeReader(seen(.40), seen(.40)), ['CAMERA'], True)
+        self.assertEqual((near, robot.table_estimated), (.40, False))
+        robot, near = self.check(FakeReader(seen(None)), ['CAMERA', 'CONTINUE DRAW', '0.38'], True)
+        self.assertEqual((near, len(robot.prompts)), (.38, 3))
+        with self.assertRaisesRegex(RuntimeError, 'before DRAW'):
+            self.check(FakeReader(seen(.39)), [''], True)
 
 
 class AfterClothApproachTests(unittest.TestCase):

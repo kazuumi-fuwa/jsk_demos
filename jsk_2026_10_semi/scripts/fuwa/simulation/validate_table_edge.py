@@ -32,6 +32,8 @@ EXPECT = {'A_start_no_cloth': ('required', 'required'), 'B_lift_holding_before_w
 def expectation(name, near):
     if name in EXPECT:
         return EXPECT[name]
+    if name.startswith('G_'):
+        return 'required', 'any'             # cloth lies over the near edge: about 1 cm in front of it
     if near >= .555:
         return 'forbidden', 'required'
     return 'forbidden', ('any' if near >= .455 else 'forbidden')   # far edge partly hidden at 0.51, 0.46

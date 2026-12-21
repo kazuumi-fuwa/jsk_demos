@@ -18,6 +18,7 @@ camera:
   depth_noise_ratio: 0.01
 walk_speed_m_s: 0.1
 sweep_step_m: 0.05
+walk_back_near_m: [0.60, 0.70, 0.75, 0.80, 0.85, 0.95]   # stops after RAISE; planned 0.80
 table_near_m:
   START: 0.96
   APPROACH: 0.39

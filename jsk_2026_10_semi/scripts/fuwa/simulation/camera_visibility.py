@@ -219,6 +219,16 @@ class Sim:
         self.data.mocap_pos[self.table_mocap] = [*centre, self.t['height']]
         self.data.mocap_quat[self.table_mocap] = [math.cos(yaw / 2), 0., 0., math.sin(yaw / 2)]
 
+    def shift_table_and_cloth(self, dx):
+        """The robot walks away from a table with the released cloth on it. Moving only the table would
+        pull it out from under the cloth: MuJoCo gives a mocap body no velocity, so it drags nothing."""
+        self.set_table(self.near + dx)
+        for body in np.unique(self.model.flex_vertbodyid):
+            first = self.model.body_jntadr[body]
+            for j in range(first, first + self.model.body_jntnum[body]):
+                self.data.qpos[self.model.jnt_qposadr[j]] += self.data.xaxis[j][0] * dx
+        mujoco.mj_forward(self.model, self.data)
+
     def run(self, seconds, pose_fn=None, near_fn=None):
         """Advance physics; the robot is kinematic (its joints are reset every step)."""
         n = max(1, int(round(seconds / self.model.opt.timestep)))
@@ -413,6 +423,19 @@ def run_layout(cfg, robot_cfg, cloth_cfg, poses, offset, offset_err, layout, out
     results.append(sim.snapshot('E_after_draw', out, rng, noise))
     sim.run(2.0, pose_fn=lerp_pose(poses['LOWER'], poses['SPREAD'])); sim.run(1.0)
     results.append(sim.snapshot('F_after_spread', out, rng, noise))
+    # G. Cloth released on the table, hands up, walked back. Stopping short or far of the planned
+    # distance shows whether the camera can check that walk with the cloth on the table.
+    for i in range(sim.model.neq):
+        if (mujoco.mj_id2name(sim.model, mujoco.mjtObj.mjOBJ_EQUALITY, i) or '').startswith('grip_'):
+            sim.data.eq_active[i] = 0
+    sim.run(2.0)
+    # RAISE lifts the hands straight up by 0.12 m; its joints were not recorded, this is about as high.
+    raised = {n: v - (.2 if 'shoulder_pitch' in n else 0.) for n, v in poses['SPREAD'].items()}
+    sim.run(1.0, pose_fn=lerp_pose(poses['SPREAD'], raised))
+    a = near['DRAW']
+    for b in cfg['walk_back_near_m']:
+        sim.shift_table_and_cloth(b - a); sim.run(0.5)
+        results.append(sim.snapshot(f'G_walk_back_{b:.2f}', out, rng, noise)); a = b
 
     sim.renderer.close()
     summary = {'camera': {**cfg['camera'], **sim.k}, 'grasp_offset_check_m': offset_err, 'table_layout': sim.layout,
