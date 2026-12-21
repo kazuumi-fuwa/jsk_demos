@@ -12,7 +12,11 @@ For every snapshot it reports, for points on the table's near edge (and far
 edge): outside the image / visible / hidden (by cloth or robot), and estimates
 the near-edge distance from the depth image (exact and with depth noise).
 
-  DISPLAY=:97 MUJOCO_GL=glfw simulation/.venv/bin/python simulation/camera_visibility.py \
+Every snapshot is also saved as frames/<name>.npz (depth, intrinsics, camera pose,
+true table pose) for simulation/validate_table_edge.py. --layouts repeats the run
+with the table shifted sideways or turned (table_layouts in the config).
+
+  MUJOCO_GL=egl simulation/.venv/bin/python simulation/camera_visibility.py \
       --config simulation/config/camera_visibility.yaml --output simulation/results/camera_visibility
 """
 import argparse
@@ -74,6 +78,27 @@ def table_edges(near, top, depth, front_w, rear_w, n=EDGE_SAMPLES):
             'far': [[near + depth - SURFACE_INSET_M, y, top] for y in ys(rear_w)]}
 
 
+def table_pose(near, depth, y_m=0., yaw_rad=0.):
+    """Top-surface centre (x, y) and 2x2 rotation. The near edge line always crosses y = 0 at x = near."""
+    c, s = math.cos(yaw_rad), math.sin(yaw_rad)
+    rot = np.array([[c, -s], [s, c]])
+    return np.array([near + y_m * math.tan(-yaw_rad), y_m]) + rot @ [depth / 2, 0.], rot
+
+
+def optical_to_pelvis(cam_pos, cam_mat, pelvis_height):
+    """4x4 pelvis <- ROS optical frame (x right, y down, z forward) from a MuJoCo camera
+    (x right, y up, looks along -z). The pelvis is unrotated above the world origin."""
+    out = np.eye(4)
+    out[:3, :3] = np.asarray(cam_mat) @ np.diag([1., -1., -1.])
+    out[:3, 3] = np.asarray(cam_pos) - [0., 0., pelvis_height]
+    return out
+
+
+def ros_intrinsics(k):
+    """3x3 K for integer pixel centres (ROS); in `intrinsics` pixel (0, 0) is centred at (0.5, 0.5)."""
+    return np.array([[k['fx'], 0., k['cx'] - .5], [0., k['fy'], k['cy'] - .5], [0., 0., 1.]])
+
+
 def near_edge_estimate(points, top, y_half=0.2, z_tol=0.015, percentile=2.):
     """Near-edge x from back-projected table-top points: low percentile of x near the centre line."""
     if len(points) == 0:
@@ -101,6 +126,10 @@ def build(cfg, robot_cfg, cloth_cfg, with_cloth, grasp_world=None, corners=None)
             vis = ET.SubElement(scene, 'visual')
         ET.SubElement(vis, 'global', offwidth=str(cam['width']), offheight=str(cam['height']))
         ET.SubElement(vis, 'map', znear='0.01', zfar='20')
+        # The camera looks over the far edge at floor more than 3 m away; it must not end before that.
+        for node in world.iter('geom'):
+            if node.get('type') == 'plane':
+                node.set('size', '10 10 .1')
         # Movable table (mocap): body origin at the top-surface centre; near edge at -depth/2.
         body = ET.SubElement(world, 'body', name='table_body', mocap='true', pos=f'5 0 {t["height"]}')
         ET.SubElement(body, 'geom', name='table', type='mesh', mesh='table_mesh', pos=f'0 0 {-t["thickness"] / 2}',
@@ -148,7 +177,8 @@ def attach_cloth(model, data):
 
 
 class Sim:
-    def __init__(self, cfg, robot_cfg, cloth_cfg, with_cloth, pose, grasp_offset=None):
+    def __init__(self, cfg, robot_cfg, cloth_cfg, with_cloth, pose, grasp_offset=None, layout=None):
+        self.layout = {'name': 'nominal', 'y_m': 0., 'yaw_deg': 0., **(layout or {})}
         self.cfg, self.cloth_cfg, self.with_cloth = cfg, cloth_cfg, with_cloth
         self.t = cloth_cfg['table']
         self.offset = grasp_offset
@@ -184,7 +214,10 @@ class Sim:
 
     def set_table(self, near):
         self.near = near
-        self.data.mocap_pos[self.table_mocap] = [near + self.t['depth'] / 2, 0., self.t['height']]
+        yaw = math.radians(self.layout['yaw_deg'])
+        centre, _ = table_pose(near, self.t['depth'], self.layout['y_m'], yaw)
+        self.data.mocap_pos[self.table_mocap] = [*centre, self.t['height']]
+        self.data.mocap_quat[self.table_mocap] = [math.cos(yaw / 2), 0., 0., math.sin(yaw / 2)]
 
     def run(self, seconds, pose_fn=None, near_fn=None):
         """Advance physics; the robot is kinematic (its joints are reset every step)."""
@@ -222,7 +255,20 @@ class Sim:
         depth_tab = clean(render(depth=True, opt=table_only))
         t = self.t
         edges = table_edges(self.near, t['height'], t['depth'], t['front_width'], t['rear_width'])
+        yaw = math.radians(self.layout['yaw_deg'])
+        centre, rot = table_pose(self.near, t['depth'], self.layout['y_m'], yaw)
+        for pts in edges.values():
+            for q in pts:
+                q[:2] = centre + rot @ [q[0] - self.near - t['depth'] / 2, q[1]]
         h, w = depth.shape
+        frames = Path(out_dir) / 'frames'; frames.mkdir(exist_ok=True)
+        np.savez_compressed(frames / f'{name}.npz', depth_m=np.where(np.isfinite(depth), depth, 0.).astype(np.float32),
+                            K=ros_intrinsics(self.k),
+                            T_pelvis_optical=optical_to_pelvis(cam_pos, cam_mat, self.cfg['pelvis_height_m']),
+                            near_m=self.near, table_y_m=self.layout['y_m'], table_yaw_rad=yaw,
+                            table_depth_m=t['depth'], table_front_width_m=t['front_width'],
+                            table_rear_width_m=t['rear_width'], table_height_m=t['height'],
+                            pelvis_height_m=self.cfg['pelvis_height_m'])
         result = {'name': name, 'table_near_m': self.near, 'edges': {}}
         marks = []
         for edge, pts in edges.items():
@@ -332,34 +378,20 @@ def lerp_pose(a, b):
     return lambda u: {n: a[n] + (b[n] - a[n]) * u for n in a}
 
 
-def main():
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument('--config', default='simulation/config/camera_visibility.yaml')
-    p.add_argument('--output', default='simulation/results/camera_visibility')
-    p.add_argument('--seed', type=int, default=0)
-    args = p.parse_args()
-    cfg = yaml.safe_load(Path(args.config).read_text())
-    robot_cfg, cloth_cfg = parse_inputs(cfg['robot_config'])
-    cloth_cfg = load_config(cfg['cloth_config'])
-    robot_cfg = copy.deepcopy(robot_cfg)
-    robot_cfg['robot'].update(base_x_m=0., base_y_m=0., base_yaw_rad=0., pelvis_height_m=cfg['pelvis_height_m'])
-    cloth_cfg['table']['position'] = [5., 0.]
-    out = Path(args.output); out.mkdir(parents=True, exist_ok=True)
-    rng = np.random.default_rng(args.seed)
-    noise = cfg['camera']['depth_noise_ratio']
-    poses = {k: {n: float(v) for n, v in p['joints'].items()} for k, p in cfg['poses'].items()}
+def run_layout(cfg, robot_cfg, cloth_cfg, poses, offset, offset_err, layout, out, rng, noise):
+    """Replay the whole sequence for one table layout and write its images, frames and summary."""
+    out.mkdir(parents=True, exist_ok=True)
     near = cfg['table_near_m']; speed = cfg['walk_speed_m_s']
-    offset, offset_err = calibrate_offset(cfg, robot_cfg, cloth_cfg)
     results = []
 
     # A. Before holding the cloth: START pose, no cloth.
-    sim = Sim(cfg, robot_cfg, cloth_cfg, False, poses['START'])
+    sim = Sim(cfg, robot_cfg, cloth_cfg, False, poses['START'], layout=layout)
     sim.set_table(near['START']); sim.run(.01)
     results.append(sim.snapshot('A_start_no_cloth', out, rng, noise))
     sim.renderer.close()   # two live GL renderers in one thread corrupt the second one's images
 
     # B..F. Holding the cloth from LIFT on; walks move the table toward the robot.
-    sim = Sim(cfg, robot_cfg, cloth_cfg, True, poses['LIFT'], offset)
+    sim = Sim(cfg, robot_cfg, cloth_cfg, True, poses['LIFT'], offset, layout)
     sim.set_table(near['START']); sim.run(2.0)
     results.append(sim.snapshot('B_lift_holding_before_walk', out, rng, noise))
     # APPROACH walked in sweep steps; a snapshot after each step shows where the near edge disappears.
@@ -383,7 +415,7 @@ def main():
     results.append(sim.snapshot('F_after_spread', out, rng, noise))
 
     sim.renderer.close()
-    summary = {'camera': {**cfg['camera'], **sim.k}, 'grasp_offset_check_m': offset_err,
+    summary = {'camera': {**cfg['camera'], **sim.k}, 'grasp_offset_check_m': offset_err, 'table_layout': sim.layout,
                'depth_noise_ratio': noise, 'results': results, 'approach_sweep': sweep}
     (out / 'summary.json').write_text(json.dumps(summary, indent=2))
     montage([out / f"{r['name']}_rgb.png" for r in results], out / 'montage.png')
@@ -399,6 +431,36 @@ def main():
               f"(cloth {n['hidden_by_cloth']:2d}, robot {n['hidden_by_robot']:2d}, out {n['outside_image']:2d}) "
               f"| far visible {r['edges']['far']['visible']:2d} | from near edge {r['near_edge_error_m']} "
               f"| from far edge {r['near_from_far_edge_error_m']}", flush=True)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument('--config', default='simulation/config/camera_visibility.yaml')
+    p.add_argument('--output', default='simulation/results/camera_visibility')
+    p.add_argument('--seed', type=int, default=0)
+    p.add_argument('--layouts', nargs='+', default=['nominal'], help="names from table_layouts, or 'all'")
+    args = p.parse_args()
+    cfg = yaml.safe_load(Path(args.config).read_text())
+    robot_cfg, cloth_cfg = parse_inputs(cfg['robot_config'])
+    cloth_cfg = load_config(cfg['cloth_config'])
+    robot_cfg = copy.deepcopy(robot_cfg)
+    robot_cfg['robot'].update(base_x_m=0., base_y_m=0., base_yaw_rad=0., pelvis_height_m=cfg['pelvis_height_m'])
+    cloth_cfg['table']['position'] = [5., 0.]
+    out = Path(args.output); out.mkdir(parents=True, exist_ok=True)
+    rng = np.random.default_rng(args.seed)
+    noise = cfg['camera']['depth_noise_ratio']
+    poses = {k: {n: float(v) for n, v in p['joints'].items()} for k, p in cfg['poses'].items()}
+    offset, offset_err = calibrate_offset(cfg, robot_cfg, cloth_cfg)
+    layouts = cfg.get('table_layouts') or [{'name': 'nominal'}]
+    wanted = [l['name'] for l in layouts] if args.layouts == ['all'] else args.layouts
+    unknown = set(wanted) - {l['name'] for l in layouts}
+    if unknown:
+        p.error(f'unknown table layout: {sorted(unknown)}')
+    for layout in layouts:
+        if layout['name'] in wanted:
+            print(f"== table layout {layout['name']}", flush=True)
+            where = out if layout['name'] == 'nominal' else out / ('layout_' + layout['name'])
+            run_layout(cfg, robot_cfg, cloth_cfg, poses, offset, offset_err, layout, where, rng, noise)
     print('grasp offset check (m):', offset_err)
 
 

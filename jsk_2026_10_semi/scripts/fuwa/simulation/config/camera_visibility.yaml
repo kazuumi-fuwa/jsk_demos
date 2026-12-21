@@ -22,6 +22,13 @@ table_near_m:
   START: 0.96
   APPROACH: 0.39
   DRAW: 0.11
+# Sideways shift of the table and its yaw. table_near_m is where the near edge crosses y = 0.
+table_layouts:
+- {name: nominal, y_m: 0.0, yaw_deg: 0.0}
+- {name: left_5cm, y_m: 0.05, yaw_deg: 0.0}
+- {name: right_5cm, y_m: -0.05, yaw_deg: 0.0}
+- {name: yaw_p5, y_m: 0.0, yaw_deg: 5.0}
+- {name: yaw_m5, y_m: 0.0, yaw_deg: -5.0}
 poses:
   START:
     joints:

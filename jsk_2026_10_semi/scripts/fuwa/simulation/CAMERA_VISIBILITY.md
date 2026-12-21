@@ -5,10 +5,11 @@
 ```bash
 cd jsk_2026_10_semi/scripts/fuwa
 python3 -m venv simulation/.venv && simulation/.venv/bin/pip install -r simulation/requirements.txt pillow
-# 画面のない環境では仮想ディスプレイを使う（例: Xvfb :97）
-DISPLAY=:97 MUJOCO_GL=glfw simulation/.venv/bin/python simulation/camera_visibility.py
+# 画面のない環境では EGL を使う（使えなければ Xvfb :97 と DISPLAY=:97 MUJOCO_GL=glfw）
+MUJOCO_GL=egl simulation/.venv/bin/python simulation/camera_visibility.py            # --layouts all で机のずれ・yaw も
 # 出力先 simulation/results/camera_visibility/
 #   summary.json、montage.png、各時点の *_rgb.png / *_depth.png、approach_sweep/
+#   frames/*.npz（深度・内部パラメータ・カメラ姿勢・正解の机位置）、layout_<配置>/
 ```
 
 ## モデル（`simulation/config/camera_visibility.yaml`）
@@ -46,7 +47,38 @@ DISPLAY=:97 MUJOCO_GL=glfw simulation/.venv/bin/python simulation/camera_visibil
 - 奥の縁からの推定には、今の求め方で一貫して約 −1.3 cm の偏りがあります。DRAW の許容範囲は −3〜+0.5 cm と狭いので、使う前に偏りを補正し、実機でメジャーと比べる必要があります。
 - **見えているかを確かめずに「手前の縁 = 見えている天板の一番手前」とすると、布の陰になったときに数十 cm 誤ります。** 認識で距離を取るなら、縁が見えていることの確認が必要です。
 
+## 縁の推定関数の検証（`perception/table_edge.py`）
+
+上の「距離の推定」は理想的な机マスクを使った簡易な方法です。実際に使う推定は `perception/table_edge.py` にあり、深度画像だけから天板の平面と縁を求め、縁が本物か物の陰かを判定します。
+
+```bash
+MUJOCO_GL=egl simulation/.venv/bin/python simulation/camera_visibility.py --layouts all
+python3 simulation/validate_table_edge.py      # 不合格があれば終了コード 1
+```
+
+机の配置 5 通り（基準、左右 ±5 cm、yaw ±5°）× 17 場面 × 深度 5 条件（そのまま、ノイズ 1 %・2 %、それぞれに欠損 5 % を追加）。ノイズは乱数 3 通りで、合計 1105 回です。2026-12-22 の結果は全部合格でした。
+
+| 時点 | 机まで | 手前の縁の誤差 | 奥の縁 − 奥行 の誤差 |
+|---|---|---|---|
+| A 布を持つ前 | 0.96 m | 0.0〜+0.2 cm | −0.1〜+0.3 cm |
+| B LIFT 直後 | 0.96 m | 無効（布の陰） | −0.2〜+0.1 cm |
+| APPROACH 中 | 0.91〜0.56 m | 無効（布の陰） | −0.3〜+0.4 cm |
+| APPROACH 中 | 0.51〜0.39 m | 無効 | 無効 |
+| D LOWER 後 | 0.39 m | 無効 | ±0.1 cm |
+| E DRAW 後 | 0.11 m | 無効（画像の外） | −0.1〜0.0 cm |
+| F SPREAD 後 | 0.11 m | 無効 | 無効 |
+
+yaw の誤差は最大 1.4° です。調整に使っていない乱数（`--first-seed 100`、765 回）と、実機の深度と同じ 640×480・fy 386.2（基準と yaw +5°、306 回）でも全部合格しました。
+
+- **−1.3 cm の偏りはなくなりました**（奥の縁の平均誤差 ±0.03 cm）。点の集まりの端をパーセンタイルで取る代わりに、縁の画素の視線と天板平面の交点を使っています。定数の補正はしていません。
+- **LIFT 直後の手前の縁は、実際には隠れています。** 最初の表の「中央 12 見える」は、縁の 5 mm 内側の点を 1 cm の許容で判定したためです。縁そのものは中央でも布の数 mm 陰なので、無効とするのが正しい結果です。奥の縁で測れます。
+- **手前の縁のすぐ下には床ではなく天板の前面（厚み 3 cm）が約 10 px 写ります。** そのため「3〜8 px 先が 5 cm 以上遠ければ本物」とすると、本物の縁を落とします。手前の縁は「3〜8 px 先が天板平面より下にある」で判定し、5 cm の条件は奥の縁だけに使います。
+- 奥の縁の向こうの深度が欠けている場合は「不明」とし、有効にしません。このため、床は縁の向こうまで続くよう広げました（以前は 3 m で途切れていた）。
+
 ## 限界
+
+- 推定関数の検証も合成した深度だけです。机の写った実機の深度ではまだ試していません。実機の深度ノイズは画素ごとに独立ではなく、縁のにじみもあります。
+- 天板と同じ高さ（±10 cm）に別の水平な面が写ると、低いほうを机とみなします。
 
 - 画像は CG です。照明、D435 の実際の深度ノイズや抜け、DINO や SAM2 の検出の成否は再現していません。
 - 布の物性（ヤング率など）は未測定の値です。垂れ方とたるみの量は近似です。
