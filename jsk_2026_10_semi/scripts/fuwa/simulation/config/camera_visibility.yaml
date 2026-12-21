@@ -1,0 +1,137 @@
+_comment: Camera visibility check. Stage poses are the endpoints of a local mock-MoveIt
+  run of motion/g1_spread_sequence.py --mode simulation --execute (2026-12-22), arms+waist
+  only. Camera pose is the real robot static TF torso_link->d435_link (rosbag 2026-11-11).
+  Not measured on hardware.
+robot_config: simulation/config/g1_cloth_simulation.yaml
+cloth_config: simulation/config/cloth_measured.yaml
+pelvis_height_m: 0.8
+camera:
+  parent: torso_link
+  pos:
+  - 0.058
+  - 0.018
+  - 0.42
+  pitch_deg: 47.6
+  width: 848
+  height: 480
+  fy_px: 430.86
+  depth_noise_ratio: 0.01
+walk_speed_m_s: 0.1
+sweep_step_m: 0.05
+table_near_m:
+  START: 0.96
+  APPROACH: 0.39
+  DRAW: 0.11
+poses:
+  START:
+    joints:
+      right_shoulder_pitch_joint: 0.0
+      right_shoulder_roll_joint: 0.0
+      right_shoulder_yaw_joint: 0.0
+      right_elbow_joint: 0.0
+      right_wrist_roll_joint: 0.0
+      right_wrist_pitch_joint: 0.0
+      right_wrist_yaw_joint: 0.0
+      left_shoulder_pitch_joint: 0.0
+      left_shoulder_roll_joint: 0.0
+      left_shoulder_yaw_joint: 0.0
+      left_elbow_joint: 0.0
+      left_wrist_roll_joint: 0.0
+      left_wrist_pitch_joint: 0.0
+      left_wrist_yaw_joint: 0.0
+      waist_yaw_joint: 0.0
+      waist_roll_joint: 0.0
+      waist_pitch_joint: 0.0
+    grasp_pelvis_m:
+      left:
+      - 0.44477
+      - 0.14861
+      - 0.09522
+      right:
+      - 0.44477
+      - -0.1486
+      - 0.09522
+  LIFT:
+    joints:
+      right_shoulder_pitch_joint: 0.119017
+      right_shoulder_roll_joint: -0.370253
+      right_shoulder_yaw_joint: -0.434991
+      right_elbow_joint: -0.536437
+      right_wrist_roll_joint: 0.442221
+      right_wrist_pitch_joint: 0.168628
+      right_wrist_yaw_joint: 0.159734
+      left_shoulder_pitch_joint: 0.119166
+      left_shoulder_roll_joint: 0.370667
+      left_shoulder_yaw_joint: 0.435868
+      left_elbow_joint: -0.535375
+      left_wrist_roll_joint: -0.441277
+      left_wrist_pitch_joint: 0.169283
+      left_wrist_yaw_joint: -0.159437
+      waist_yaw_joint: 0.00066
+      waist_roll_joint: 0.000786
+      waist_pitch_joint: -0.000929
+    grasp_pelvis_m:
+      left:
+      - 0.37972
+      - 0.26994
+      - 0.29054
+      right:
+      - 0.37998
+      - -0.26914
+      - 0.29056
+  LOWER:
+    joints:
+      right_shoulder_pitch_joint: 0.260703
+      right_shoulder_roll_joint: -0.29619
+      right_shoulder_yaw_joint: -0.271365
+      right_elbow_joint: -0.176247
+      right_wrist_roll_joint: 0.340765
+      right_wrist_pitch_joint: 0.18303
+      right_wrist_yaw_joint: 0.223477
+      left_shoulder_pitch_joint: 0.259982
+      left_shoulder_roll_joint: 0.29432
+      left_shoulder_yaw_joint: 0.271656
+      left_elbow_joint: -0.176677
+      left_wrist_roll_joint: -0.339814
+      left_wrist_pitch_joint: 0.183779
+      left_wrist_yaw_joint: -0.224299
+      waist_yaw_joint: -0.000816
+      waist_roll_joint: -0.000663
+      waist_pitch_joint: -0.000481
+    grasp_pelvis_m:
+      left:
+      - 0.38007
+      - 0.26922
+      - 0.05927
+      right:
+      - 0.37948
+      - -0.27021
+      - 0.0596
+  SPREAD:
+    joints:
+      right_shoulder_pitch_joint: -1.054435
+      right_shoulder_roll_joint: -0.394505
+      right_shoulder_yaw_joint: -0.227845
+      right_elbow_joint: 1.205478
+      right_wrist_roll_joint: 0.144595
+      right_wrist_pitch_joint: 0.009066
+      right_wrist_yaw_joint: 0.070505
+      left_shoulder_pitch_joint: -1.055342
+      left_shoulder_roll_joint: 0.394769
+      left_shoulder_yaw_joint: 0.228759
+      left_elbow_joint: 1.20516
+      left_wrist_roll_joint: -0.141294
+      left_wrist_pitch_joint: 0.010378
+      left_wrist_yaw_joint: -0.070421
+      waist_yaw_joint: -0.000377
+      waist_roll_joint: -0.000908
+      waist_pitch_joint: 0.194155
+    grasp_pelvis_m:
+      left:
+      - 0.6102
+      - 0.27017
+      - 0.06085
+      right:
+      - 0.60987
+      - -0.27045
+      - 0.06106
