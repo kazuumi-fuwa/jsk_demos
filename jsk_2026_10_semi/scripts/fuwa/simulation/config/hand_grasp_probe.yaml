@@ -1,0 +1,40 @@
+# Hand pick probe. SIMULATION ONLY; physical values are NOT measured.
+robot_config: simulation/config/g1_cloth_simulation.yaml
+timestep: 0.00025
+cloth_solref: 0.01   # contact time constant; stiffer values explode when a finger pinches a vertex on the surface
+surface: {height: 0.70, friction: 0.5}
+cloth:            # cloth_measured.yaml material; a 0.28 m corner patch at 2 cm spacing (full cloth is 30x slower)
+  size: 0.28
+  grid: 15        # 2 cm spacing
+  mass: 0.025     # area share of the 0.10 kg cloth: lighter than lifting a corner of the whole cloth
+  radius: 0.002
+  young: 50000.0
+  poisson: 0.4
+  thickness: 0.00134
+  damping: 0.001
+pad_offset_m: [0.245, 0.0, 0.0]     # config/spread_walk.yaml offsets (wrist frame)
+pick: {approach_m: 0.10, inset_side_m: 0.03, inset_depth_m: 0.03}   # spread_walk.yaml pick:
+closed_positions: [0.3, 0.6, 1.7, 1.7, 1.7, 1.7]                     # g1_hand_control close
+close_s: 1.5
+lift_m: 0.10
+lift_speed_m_s: 0.10
+base_case:
+  orientation: config_identity
+  placement: pad             # pad: pad clearance_m above the cloth (as cloth_pick_stages); lowest_gap: lowest hand point clearance_m above
+  clearance_m: 0.02          # pick.clearance_m
+  finger_friction: 1.0
+  cloth_friction: 0.5
+  finger_kp: 5.0             # Nm/rad
+  finger_torque: 0.5         # Nm per motor (~10 N at 5 cm), not measured
+  condim4: false
+cases:    # explicit cases (overrides on base_case)
+  - {id: o0_config, orientation: config_identity, placement: pad, clearance_m: 0.02}
+  - {id: o1_config_low, orientation: config_identity, placement: lowest_gap, clearance_m: 0.003}
+  - {id: o2_palm_down, orientation: palm_down, placement: lowest_gap, clearance_m: 0.003}
+  - {id: o3_fdown_back, orientation: fingers_down_palm_robot, placement: lowest_gap, clearance_m: 0.003}
+  - {id: o4_fdown_fwd, orientation: fingers_down_palm_forward, placement: lowest_gap, clearance_m: 0.003}
+  - {id: o3_fdown_back_strong, orientation: fingers_down_palm_robot, placement: lowest_gap, clearance_m: 0.003, finger_friction: 2.0, finger_torque: 1.0}
+  - {id: o4_fdown_fwd_strong, orientation: fingers_down_palm_forward, placement: lowest_gap, clearance_m: 0.003, finger_friction: 2.0, finger_torque: 1.0}
+  - {id: p2_palm_down_press, orientation: palm_down, placement: lowest_gap, clearance_m: -0.008}
+  - {id: p4_fdown_fwd_press, orientation: fingers_down_palm_forward, placement: lowest_gap, clearance_m: -0.008, finger_friction: 2.0, finger_torque: 1.0}
+render_ids: [p2_palm_down_press, p4_fdown_fwd_press, o0_config, o1_config_low, o2_palm_down, o3_fdown_back, o4_fdown_fwd, o3_fdown_back_strong, o4_fdown_fwd_strong]
