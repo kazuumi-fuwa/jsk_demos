@@ -2,6 +2,9 @@
 # Everything for watching the sequence without the robot, in one terminal:
 # mock MoveIt + simulation/mock_world.py (MuJoCo window: cloth and fingers) + RViz + rqt (recognition monitor), then the sequence itself.
 #   tools/sim_debug.bash                          whole flow (--fetch)
+#   PART=pick tools/sim_debug.bash                 first half only: fetch the cloth, stop when it is lifted
+#   PART=spread tools/sim_debug.bash              second half only: the cloth is attached to the hands, then spread
+#   PICK=top tools/sim_debug.bash                 pick from above, from a stand as low as the table
 #   tools/sim_debug.bash --nominal-walk           further options for g1_spread_sequence.py
 #   WORLD_ARGS='--turn-scale 0.93 --walk-scale 1.05' tools/sim_debug.bash     walk and turn badly
 #   WORLD_ARGS='--grip fingers' tools/sim_debug.bash      hold the cloth by finger friction only
@@ -15,6 +18,15 @@ if timeout 20 ros2 node list --no-daemon --spin-time 2 2>/dev/null | grep -qx /m
     echo "Another MoveIt is already running in the simulation domain $ROS_DOMAIN_ID; stop it first." >&2
     exit 1
 fi
+case "${PART:-all}" in
+    all) flow=(--fetch) ;;
+    pick) flow=(--fetch --stop-after PICK_LIFT) ;;
+    spread) flow=(--handover --grasp-mode attached --near-m 0.96) ;;
+    *) echo "PART must be all, pick or spread" >&2; exit 1 ;;
+esac
+PICK="${PICK:-scoop}"
+if [[ "${PART:-all}" != spread ]]; then flow+=(--pick-style "$PICK"); fi
+WORLD_ARGS="--pick-style $PICK $WORLD_ARGS"
 logs="$(mktemp -d /tmp/fuwa_sim_debug_XXXX)"
 pids=()
 start() { local name="$1"; shift; setsid "$@" >"$logs/$name.log" 2>&1 </dev/null & pids+=($!); }
@@ -77,5 +89,5 @@ fi
 status=0
 # Ctrl+C must reach the sequence (it stops walking and opens its recovery menu), not end this script.
 trap : INT
-python3 motion/g1_spread_sequence.py --mode simulation --execute --fetch "$@" || status=$?
+python3 motion/g1_spread_sequence.py --mode simulation --execute "${flow[@]}" "$@" || status=$?
 exit "$status"

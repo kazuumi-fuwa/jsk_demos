@@ -23,6 +23,7 @@ from table_edge import estimate_table_edges  # noqa: E402
 OPT = yaml.safe_load((ROOT / 'config/spread_walk.yaml').read_text())
 TABLE = yaml.safe_load((ROOT / 'config/spread_measured.yaml').read_text())['measured']
 CFG, SURFACE = fetch.load_fetch(OPT), load_pick_config(OPT)['surface']
+PICK = load_pick_config(OPT)
 
 
 class GeometryTests(unittest.TestCase):
@@ -39,7 +40,7 @@ class GeometryTests(unittest.TestCase):
         self.assertPose(pose, start)
 
     def test_stand_is_right_of_the_start_and_ahead_after_the_turn(self):
-        box = fetch.assumed_stand(CFG, SURFACE, TABLE)
+        box = fetch.assumed_stand(CFG, PICK, TABLE)
         self.assertAlmostEqual(box['center'][0], 0., places=4)
         self.assertLess(box['center'][1], -CFG['cloth_near_m'])
         x, y, yaw = fetch.after_motion((*box['center'][:2], box['yaw']), 0., CFG['turn_to_cloth_rad'])
@@ -47,7 +48,7 @@ class GeometryTests(unittest.TestCase):
         self.assertAlmostEqual(x - box['size'][0] / 2, CFG['cloth_near_m'] - SURFACE['margin_near_m'])
 
     def test_stand_keeps_its_place_relative_to_the_table(self):
-        old, box = (.96, 0., .1), fetch.assumed_stand(CFG, SURFACE, TABLE)
+        old, box = (.96, 0., .1), fetch.assumed_stand(CFG, PICK, TABLE)
         new = fetch.after_motion(old, .3, -.7)
         moved = fetch.carried(box, old, new)
         self.assertPose((*moved['center'][:2], moved['yaw']),

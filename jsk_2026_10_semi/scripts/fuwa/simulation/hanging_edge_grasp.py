@@ -12,7 +12,7 @@ cloth to the hand. "Held" means that the cloth is still in the hand after the li
 
 A case is: roll [deg], overhang, wrist-to-cloth distance (x), side edge of the cloth beside the wrist
 (y, left positive), wrist below the stand's top (z), all in metres. Friction, finger force and the cloth's
-stiffness are assumptions.
+stiffness are assumptions. With --accurate (friction without creep) the cloth is lost, see HANGING_EDGE_GRASP.md.
 """
 import argparse
 from concurrent.futures import ProcessPoolExecutor
@@ -37,14 +37,14 @@ AXES = ('x', 'y', 'z')
 CENTRE = .12                          # wrist -> middle of the palm
 
 
-def build(overhang, roll=0., tilt=0., friction=.8, torque=1., young=None, leg=False, step=.0005):
+def build(overhang, roll=0., tilt=0., friction=.8, torque=1., young=None, leg=False, step=.0005, accurate=False):
     cfg, cloth = parse_inputs(HERE / 'config/g1_measured.yaml')
     mjcf, assets, _, _ = source_robot(cfg)
     c, hand = cloth['cloth'], mjcf.find(".//body[@name='L_hand_base_link']")
     root = ET.Element('mujoco', model='hanging_edge_grasp')
     ET.SubElement(root, 'compiler', angle='radian', fusestatic='false')
     ET.SubElement(root, 'option', timestep=str(step), integrator='implicitfast', solver='CG', iterations='40',
-                  ls_iterations='10')
+                  ls_iterations='10', **(dict(cone='elliptic', impratio='10') if accurate else {}))
     ET.SubElement(root, 'size', memory='200M')
     visual = ET.SubElement(root, 'visual')
     ET.SubElement(visual, 'headlight', ambient='.4 .4 .4', diffuse='.4 .4 .4')
@@ -177,10 +177,11 @@ def main():
     p.add_argument('--tilt', type=float, default=0., help='fingers tilted down [deg]')
     p.add_argument('--young', type=float)
     p.add_argument('--leg', action='store_true', help='a leg of the stand right behind the corner of the cloth')
+    p.add_argument('--accurate', action='store_true', help='friction model without creep')
     p.add_argument('--jobs', type=int, default=6)
     p.add_argument('--output', default='simulation/results/hanging_edge_grasp.json')
     args = p.parse_args()
-    options = dict(tilt=args.tilt, friction=args.friction, torque=args.torque, young=args.young, leg=args.leg)
+    options = dict(tilt=args.tilt, friction=args.friction, torque=args.torque, young=args.young, leg=args.leg, accurate=args.accurate)
     if args.case:
         start = time.time()
         print(json.dumps(run(tuple(args.case), args.picture, **options)), f'{time.time() - start:.0f} s', flush=True)

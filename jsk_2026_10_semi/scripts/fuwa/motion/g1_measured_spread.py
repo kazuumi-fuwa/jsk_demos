@@ -142,7 +142,8 @@ def walk_solver(cfg, opt):
                           np.fromstring(joint.find('axis').get('xyz'), sep=' ')))
         chains[side] = chain
 
-    def solve(seed, target, points=None):
+    def solve(seed, target, points=None, rotations=None):
+        # rotations: optional wrist rotations (3x3 rows, pelvis); default level, palms inward.
         # Fix the shared waist once. Penalize wrist rotation and branch jumps.
         # points: optional {'left': xyz, 'right': xyz} grasp goals in pelvis
         # (perceived pick); then only the waist pitch of target is used.
@@ -161,17 +162,26 @@ def walk_solver(cfg, opt):
                 raise ValueError('Grasp outside workspace')
             goals[side] = goal.tolist()
 
+            wanted = None if rotations is None else np.array(rotations[side], dtype=float)
+
             def error(q):
                 p, r = np.zeros(3), np.eye(3)
                 for (origin, fixed, axis), value in zip(chains[side], [0., 0., pitch, *q]):
                     p += r @ origin
                     r = r @ fixed @ Rotation.from_rotvec(axis * value).as_matrix()
                 residual = p + r @ opt['offsets'][side] - goal
+                if wanted is not None:      # the direction of the palm matters here
+                    return np.r_[1000 * residual, 60 * Rotation.from_matrix(r @ wanted.T).as_rotvec(),
+                                 .3 * (q - previous), .1 * q,
+                                 20 * max(0., .10 - sign * q[1])]     # upper arm clear of the torso
                 return np.r_[1000 * residual, 2 * Rotation.from_matrix(r).as_rotvec(),
                              q - previous, .15 * q]
 
             lo, hi = np.array([bounds[k] for k in names]).T
-            q = least_squares(error, previous, bounds=(lo+.002, hi-.002)).x
+            q = least_squares(error, np.clip(previous, lo+.003, hi-.003), bounds=(lo+.002, hi-.002)).x
+            if wanted is not None and np.linalg.norm(error(q)[3:6]) > 60 * .15:
+                raise ValueError(f'{side} unreachable with this palm direction, '
+                                 f'{np.degrees(np.linalg.norm(error(q)[3:6]) / 60):.0f} deg off')
             if np.linalg.norm(error(q)[:3]) > 2:
                 raise ValueError(f'{side} unreachable, residual mm {error(q)[:3]}')
             solution.update(zip(names, q.tolist()))
@@ -768,7 +778,8 @@ def run_return(session, state, waist, history):
         raise RuntimeError('Cloth removal not confirmed; return cancelled')
     for i, item in enumerate(reversed(history[:-1]), 1):
         state, waist = session.stage('RETURN', state, waist, joints=item['positions'],
-                                     goals=item['grasp_pelvis_m'], label=f'RETURN_{i}')
+                                     goals=None if history[-i].get('free') else item['grasp_pelvis_m'],
+                                     label=f'RETURN_{i}')
     return state, waist
 
 
@@ -856,8 +867,9 @@ def run_sequence(cfg, node, state, waist, opt, execute):
     session.record(name='START', grasp_pelvis_m=history[0]['grasp_pelvis_m'])
     session.holding = seq.get('holding_at_start')
 
-    def remember(name):
-        history.append(history_entry(node, name, session.last_planned))
+    def remember(name, free=False):
+        # free: reached without a cloth and not along a straight line, so RETRACE need not follow one.
+        history.append({**history_entry(node, name, session.last_planned), 'free': free})
         (log_dir / 'history.json').write_text(json.dumps(history, indent=2))
     try:
         finished = sequence_steps(session, state, waist, opt, seq, remember)
@@ -901,9 +913,12 @@ def sequence_steps(session, state, waist, opt, seq, remember):
             # Perceived two-hand pick replaces the fixed PREPARE grasp.
             from cloth_pick_stages import approach_cloth, run_pick
             corners = None
+            if pick['config'].get('scoop') and not seq.get('fetch'):      # fetch: after turning to the stand
+                from scoop_pick import prepare_hands
+                state, waist = prepare_hands(session, state, waist, pick['config'], remember)
             if seq.get('fetch'):
                 from fetch_cloth import go_to_cloth
-                state, waist, corners = go_to_cloth(session, state, waist, pick['config'])
+                state, waist, corners = go_to_cloth(session, state, waist, pick['config'], remember)
             elif pick.get('approach'):
                 corners = approach_cloth(session, state, pick['config'])
                 session.remeasure_table(state)
@@ -915,14 +930,15 @@ def sequence_steps(session, state, waist, opt, seq, remember):
         if pick and step['name'] == 'LIFT':
             # After a pick the table distance is arbitrary (it is corrected by the
             # APPROACH walk); keep LIFT at its nominal pelvis pose instead of shifting it.
-            target, points = stationary_target(opt, 'LIFT', opt['initial_near_m']), None
-            if seq.get('fetch'):
-                # The table is beside the robot now, and arm targets follow the table: give them directly.
-                z, half = target[1] - session.cfg['measured_table']['pelvis_height_m'], opt['spacing_m'] / 2
-                points = {'left': [target[0], half, z], 'right': [target[0], -half, z]}
-            joints, goals = session.solve(joint_values(state), target, **({'points': points} if points else {}))
-            state, waist = session.stage('LIFT', state, waist, joints=joints, goals=goals)
-            remember('LIFT')
+            if not pick['config'].get('scoop'):      # the scooping pick already ends there
+                target, points = stationary_target(opt, 'LIFT', opt['initial_near_m']), None
+                if seq.get('fetch'):
+                    # The table is beside the robot now, and arm targets follow the table: give them directly.
+                    from cloth_pick_stages import lift_points
+                    points = lift_points(session)
+                joints, goals = session.solve(joint_values(state), target, points=points)
+                state, waist = session.stage('LIFT', state, waist, joints=joints, goals=goals)
+                remember('LIFT')
             if seq.get('fetch'):
                 from fetch_cloth import return_to_table
                 state, waist = return_to_table(session, state, waist)

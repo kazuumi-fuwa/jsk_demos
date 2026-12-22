@@ -108,7 +108,7 @@ class FakeSession:
         self.opt, self.execute, self.node = WALK, execute, None
         self.stages, self.records = [], []
 
-    def solve(self, seed, target, points=None):
+    def solve(self, seed, target, points=None, rotations=None):
         assert target[2] == PICK['waist_pitch_rad'] and points is not None
         return {'q': 0.}, points
 

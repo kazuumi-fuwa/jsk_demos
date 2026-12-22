@@ -94,6 +94,31 @@ pick:
   max_age_s: 60.0         # reject an older PICK_JSON; the robot must not move in between
   recheck_tolerance_m: 0.03  # live + execute: corners re-observed after PICK_PREGRASP may move this much
   surface_object_id: null # manual alternative to surface.estimate (fixed in the scene; not with --approach)
+  # --pick-style scoop (default with --fetch), motion/scoop_pick.py: the near edge of the cloth hangs over the edge
+  # of a HIGH stand that is open below; both hands scoop its lower end from below, palms up. Replaces the
+  # geometry above and approach.target_x_m. The motion is checked in simulation; whether the fingers hold the
+  # cloth is NOT (it depends on the friction model, simulation/HANGING_EDGE_GRASP.md).
+  scoop:
+    stand_height_m: 0.87    # top of the stand; lower: out of reach, higher: the camera loses the far corners
+    overhang_m: 0.16        # hanging length; on a smooth stand (friction below 0.4) the cloth slides off
+    height_tolerance_m: 0.04   # stop if the hanging end is this far from stand_height_m - overhang_m
+    board_m: 0.04           # thickness of the stand's top (collision box); the legs are not modelled
+    look_pitch_rad: -0.08   # lean back until the hands go in: the head camera then sees the far corners from further away
+    view_near_m: 0.55       # first look at the cloth from here (calculated: up to about 6 deg off square is still in view)
+    max_step_m: 0.13        # look again after at most this much walking
+    target_x_m: 0.35        # pelvis to the hanging edge when scooping
+    tolerance_m: 0.012
+    tilt_rad: 0.52          # fingers tilted down
+    waist_pitch_rad: 0.20
+    ahead_m: 0.13           # wrist to cloth at the grasp (as if the fingers were level)
+    inset_side_m: 0.08      # wrist inward from the side edge of the cloth
+    above_end_m: 0.015      # wrist above the lower end of the cloth (as if the fingers were level)
+    enter_back_m: 0.12      # PICK_PREGRASP: this far back and below
+    enter_below_m: 0.05
+    pull_back_m: 0.12       # after closing: fists out from under the stand
+    lift_back_m: 0.03       # further back while passing the edge of the stand
+    clear_m: 0.09           # PICK_LIFT_MID: wrist above the top of the stand
+    ready_wrist_m: [0.10, 0.21, -0.02]   # SCOOP_READY, left wrist, pelvis frame
   # --approach: walk by /cmd_vel (base_walk) until the near-edge midpoint of the
   # perceived cloth is target_x_m ahead of the pelvis, re-perceiving after every step.
   approach:

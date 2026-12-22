@@ -10,9 +10,10 @@ the table the head camera or the operator does. The table's sideways offset is N
 """
 import math
 
-from cloth_pick_stages import _number, edge_frame, surface_box
+from cloth_pick_stages import _number, edge_frame, stand_shape
 
 MAX_TYPED_TURN_DEG = 20.
+SLACK_M = .01           # the cloth between the hands is not stretched
 SWEEP_WALK_M, SWEEP_TURN_RAD = 0.02, math.radians(4.)
 
 
@@ -26,6 +27,17 @@ def load_fetch(opt):
     out = {k: _number(f.get(k), 'fetch.' + k, *r) for k, r in ranges.items()}
     out['max_corrections'] = int(out['max_corrections'])
     return out
+
+
+def fit_scoop(pick, fetch, opt, cloth_width_m):
+    """The scooping pick has its own stand, viewing distance and standing distance, and it holds the cloth
+    further in from its sides: from LIFT on the hands stay that much closer together, or they would pull it out."""
+    s = pick['scoop']
+    pick['approach'].update(target_x_m=s['target_x_m'], tolerance_m=s['tolerance_m'],
+                            max_step_m=s['max_step_m'])
+    opt['spacing_m'] = round(cloth_width_m - 2 * s['inset_side_m'] - SLACK_M, 4)
+    if fetch:
+        fetch.update(view_near_m=s['view_near_m'], cloth_height_m=s['stand_height_m'] - s['overhang_m'])
 
 
 # ------------------------------------------------------------------ geometry
@@ -56,9 +68,9 @@ def assumed_corners(fetch, table):
     return {'left': [fetch['cloth_near_m'], half, z], 'right': [fetch['cloth_near_m'], -half, z]}
 
 
-def assumed_stand(fetch, surface, table):
+def assumed_stand(fetch, pick, table):
     """Obstacle for the stand before it has been seen, in the pelvis frame of the START pose."""
-    box = surface_box(assumed_corners(fetch, table), surface, table['cloth_length_m'], table['pelvis_height_m'])
+    box = stand_shape(assumed_corners(fetch, table), pick, table)
     x, y, yaw = after_motion((*box['center'][:2], box['yaw']), 0., -fetch['turn_to_cloth_rad'])
     return {**box, 'center': [x, y, box['center'][2]], 'yaw': yaw}
 
@@ -150,12 +162,15 @@ def ask_turn(session, problem):
             print('Rejected:', exc, flush=True)
 
 
-def go_to_cloth(session, state, waist, pick):
+def go_to_cloth(session, state, waist, pick, after_stage=None):
     """Turn to the stand, square up to the perceived cloth, walk up to it. Returns (state, waist, corners)."""
     from cloth_pick_stages import approach_cloth, perceive, shifted, update_surface
     cfg = session.cfg
     fetch, start = cfg['sequence']['fetch'], table_pose(cfg['measured_table'])
     state, waist = move(session, state, waist, 'TURN_TO_CLOTH', turn=fetch['turn_to_cloth_rad'])
+    if pick.get('scoop'):
+        from scoop_pick import prepare_hands
+        state, waist = prepare_hands(session, state, waist, pick, after_stage)
     # The head camera sees the whole cloth only from about 0.28 to 0.69 m; from further away its far
     # corners are outside the image. The first part is walked on the configured distance alone.
     blind = max(0., round(fetch['cloth_near_m'] - fetch['view_near_m'], 4))

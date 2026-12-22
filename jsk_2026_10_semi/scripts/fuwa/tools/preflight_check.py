@@ -198,6 +198,8 @@ def offline_checks(report, args, phase):
 
         def pick_cfg():
             p = load_pick_config(walk)
+            from scoop_pick import load_scoop
+            load_scoop(walk['pick'])
             if p['surface']['estimate']:
                 return PASS, f'pick surface estimated from perception as {p["surface"]["id"]!r}'
             if p['surface_object_id']:

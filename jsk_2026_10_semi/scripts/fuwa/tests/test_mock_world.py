@@ -33,8 +33,8 @@ def test_drive_turns_and_walks():
 
 def test_cloth_has_a_point_at_each_grip():
     pytest.importorskip('mujoco') if not list(Path('simulation/.venv').glob('lib/python3*')) else None
-    from cloth_physics import GRID, cloth_grid
-    points, triangles = cloth_grid(.56, .50, .03, .04)
+    from cloth_physics import GRID, cloth_grid, cloth_lines
+    points, triangles = cloth_grid(*cloth_lines(.56, .50, .03, .04))
     points = np.array(points)
     for side in (-1, 1):
         assert np.linalg.norm(points - [-.25, side * .21, 0.], axis=1).min() < 1e-9

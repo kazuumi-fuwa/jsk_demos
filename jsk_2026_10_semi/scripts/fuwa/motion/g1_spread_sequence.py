@@ -147,6 +147,9 @@ def main():
     p.add_argument('--fetch', action='store_true',
                    help='Whole flow: turn to the cloth stand, pick, walk back, turn to the table, spread '
                         '(implies --pick-from live --approach; layout in the walk config, fetch)')
+    p.add_argument('--pick-style', choices=['scoop', 'top'],
+                   help='scoop (default with --fetch): the cloth hangs over the edge of a high stand and is scooped '
+                        'from below, palms up (config pick.scoop); top: from above, cloth flat on a low stand')
     p.add_argument('--grasp-mode', choices=['hands', 'attached'], default='hands',
                    help='hands: close the fingers; attached: the operator attaches (tapes) the cloth')
     p.add_argument('--handover', action='store_true',
@@ -156,6 +159,7 @@ def main():
     args = p.parse_args()
     if args.fetch:
         args.pick_from, args.approach = args.pick_from or 'live', True
+    args.pick_style = args.pick_style or ('scoop' if args.fetch else 'top')
 
     walk_opt = yaml.safe_load(Path(args.walk).read_text())
     errors = argument_errors(args, walk_opt)
@@ -183,6 +187,9 @@ def main():
     if args.pick_from or args.handover:
         from cloth_pick_stages import load_pick_config
         pick_config = load_pick_config(opt)
+        if args.pick_from and args.pick_style == 'scoop':
+            from scoop_pick import load_scoop
+            pick_config['scoop'] = load_scoop(opt['pick'])
     if args.pick_from:
         pick = {'config': pick_config, 'source': args.pick_from, 'stop_after': stop_after,
                 'approach': args.approach}
@@ -190,12 +197,17 @@ def main():
             cfg['required_objects'].append(pick_config['surface_object_id'])
     fetch = None
     if args.fetch:
-        from fetch_cloth import assumed_stand, load_fetch
+        from fetch_cloth import assumed_stand, fit_scoop, load_fetch
         fetch, surface = load_fetch(opt), pick_config['surface']
         if not surface['estimate']:
             p.error('--fetch needs pick.surface.estimate')
-        cfg['stand_box'] = {'id': surface['id'], **assumed_stand(fetch, surface, cfg['measured_table'])}
+        if pick_config.get('scoop'):
+            fit_scoop(pick_config, fetch, opt, cfg['measured_table']['cloth_width_m'])
+        cfg['stand_box'] = {'id': surface['id'], **assumed_stand(fetch, pick_config, cfg['measured_table'])}
         cfg['required_objects'].append(surface['id'])
+    elif pick_config and pick_config.get('scoop'):
+        from fetch_cloth import fit_scoop
+        fit_scoop(pick_config, None, opt, cfg['measured_table']['cloth_width_m'])
     if args.near_m is None and pick and stop_after and not fetch:
         # Pick-only run without a measured spread table: do not model that table at all.
         cfg['no_spread_table'] = True
@@ -210,7 +222,7 @@ def main():
         'group': cfg['planning']['group'], 'controllers': controllers,
         'return_from': str(args.return_from) if args.return_from else None,
         'walk_mode': args.walk_mode, 'pick_from': args.pick_from, 'stop_after': stop_after,
-        'grasp_mode': args.grasp_mode, 'handover': args.handover, 'approach': args.approach,
+        'pick_style': args.pick_style if args.pick_from else None, 'grasp_mode': args.grasp_mode, 'handover': args.handover, 'approach': args.approach,
         'spread_table_modelled': not cfg.get('no_spread_table')}, indent=2))
     if args.pick_from not in (None, 'live'):
         (log_dir / 'pick_targets.json').write_text(Path(args.pick_from).read_text())

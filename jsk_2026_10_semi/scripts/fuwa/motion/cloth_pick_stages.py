@@ -191,6 +191,14 @@ def lift_height(opt):
     raise ValueError('Walk config has no LIFT stage to continue from')
 
 
+def lift_points(session):
+    """LIFT in front of the robot, wherever the spread table is."""
+    opt = session.opt
+    x, height, _ = next(s['target'] for s in opt['sequence'] if s['name'] == 'LIFT')
+    z, half = height - session.cfg['measured_table']['pelvis_height_m'], opt['spacing_m'] / 2
+    return {'left': [x, half, z], 'right': [x, -half, z]}
+
+
 def edge_frame(corners):
     """Near edge of the cloth: midpoint xyz, unit edge direction e (right->left)
     and unit normal n pointing away from the robot, both in the pelvis XY plane."""
@@ -277,6 +285,8 @@ def set_hands(session, positions, duration_s, safe_pose_config='config/safe_pose
     cfg['hands'] = {**cfg['hands'], 'positions': list(positions), 'duration_s': duration_s,
                     'close_first': True}
     SafePose(session.node, cfg, session.execute, lambda: None).close_hands()
+    if session.execute == 'simulation':
+        session.spin(duration_s + .5)       # no hand controller to wait for; the simulated fingers take this long
 
 
 def grasp_mode(session):
@@ -390,11 +400,18 @@ def apply_surface(session, box, surface):
     session.record(name='PICK_SURFACE', **box)
 
 
+def stand_shape(corners, pick, table):
+    """Collision box of what the cloth lies on: solid down to the floor, or only a top to reach under (scoop)."""
+    size = table['cloth_length_m'], table['pelvis_height_m']
+    if pick.get('scoop'):
+        from scoop_pick import board_box
+        return board_box(corners, pick['scoop'], pick['surface'], *size)
+    return surface_box(corners, pick['surface'], *size)
+
+
 def update_surface(session, pick, corners):
     if pick['surface']['estimate']:
-        t = session.cfg['measured_table']
-        apply_surface(session, surface_box(corners, pick['surface'], t['cloth_length_m'], t['pelvis_height_m']),
-                      pick['surface'])
+        apply_surface(session, stand_shape(corners, pick, session.cfg['measured_table']), pick['surface'])
 
 
 def approach_cloth(session, state, pick, corners=None):
@@ -437,14 +454,24 @@ def approach_cloth(session, state, pick, corners=None):
         session.script_walk(label, step)
         walked += step
         state, _ = session.fresh()
-        corners = perceive(session, pick, 'live', label=f'APPROACH_CORNERS_{i}')
+        try:
+            corners = perceive(session, pick, 'live', label=f'APPROACH_CORNERS_{i}')
+        except (RuntimeError, ValueError) as exc:
+            if not pick.get('scoop'):
+                raise
+            # So close to the high stand a little sideways offset already hides a corner.
+            corners = shifted(corners, step)
+            print(f'WARNING: cloth corners not seen after this walk ({exc}). Going on with the last ones seen, '
+                  f'moved by the commanded {step:+.3f} m; look closely before the hands go in.', flush=True)
+            session.record(name=f'APPROACH_CORNERS_{i}', source='dead_reckoned', corners_pelvis_m=corners)
     raise ValueError(f'Cloth not within {a["tolerance_m"]:.3f} m of the target after '
                      f'{a["max_iterations"]} steps; check perception and the walk')
 
 
 def run_pick(session, state, waist, pick, source, stop_after=None, after_stage=None, corners=None):
     """Perceive (unless corners are given), then PICK_PREGRASP -> PICK_DESCEND
-    [-> GRASP -> PICK_LIFT]. Returns (state, waist). stop_after: None (all) or one of STOP_POINTS."""
+    [-> GRASP -> PICK_LIFT]. Returns (state, waist). stop_after: None (all) or one of STOP_POINTS.
+    With pick['scoop'] the stages of scoop_pick.py instead (PICK_DESCEND is then PICK_SCOOP)."""
     from g1_measured_spread import joint_values
     if stop_after not in (None, *STOP_POINTS):
         raise ValueError(f'stop_after must be one of {STOP_POINTS}')
@@ -453,20 +480,36 @@ def run_pick(session, state, waist, pick, source, stop_after=None, after_stage=N
     if corners is None:
         corners = perceive(session, pick, source)
     update_surface(session, pick, corners)
-    grasp = grasp_points(corners, pick)
+    scoop = pick.get('scoop')
+    if scoop:
+        from scoop_pick import check_hanging, scoop_stages, stage_joints
+        check_hanging(corners, scoop, t['pelvis_height_m'])
+        stages = scoop_stages(corners, scoop, session.opt['offsets'], lift_points(session))
+        grasp = dict((s[0], s[1]) for s in stages)['PICK_SCOOP']
+        stop_after = 'PICK_SCOOP' if stop_after == 'PICK_DESCEND' else stop_after
+    else:
+        grasp = grasp_points(corners, pick)
+        stages = [(name, points, None, pick['waist_pitch_rad']) for name, points in
+                  pick_targets(grasp, pick, lift_height(session.opt), t['pelvis_height_m'])]
     spacing = check_grasp_geometry(grasp, cfg['hands'], t['cloth_width_m'])
-    stages = pick_targets(grasp, pick, lift_height(session.opt), t['pelvis_height_m'])
     session.record(name='PICK_TARGETS', grasp_pelvis_m=grasp, spacing_m=round(spacing, 4),
-                   stages={name: pts for name, pts in stages if pts})
+                   stages={s[0]: s[1] for s in stages if s[1]})
     print(f'PICK: grasp points {json.dumps(grasp)} (spacing {spacing:.3f} m)', flush=True)
-    target = [None, None, pick['waist_pitch_rad']]
-    for name, points in stages:
+    for name, points, rotations, pitch in stages:
         if name == 'GRASP':
             state, waist = grasp_cloth(session, state, waist, pick)
         else:
             if name == 'PICK_DESCEND' and source == 'live' and session.execute:
                 recheck_corners(session, pick, corners)
-            joints, goals = session.solve(joint_values(state), target, points=points)
+            elif name == 'PICK_SCOOP' and session.execute:
+                # Bent forward, the head camera no longer sees the far corners: a person looks instead.
+                print('Look: the fingertips must be in front of and BELOW the hanging end of the cloth, and nothing '
+                      '(a leg, a hand) may be under the edge of the stand.', flush=True)
+            if scoop:
+                joints, goals = stage_joints(session.solve, joint_values(state), (name, points, rotations, pitch),
+                                             lift_points(session))
+            else:
+                joints, goals = session.solve(joint_values(state), [None, None, pitch], points=points)
             state, waist = session.stage(name, state, waist, joints=joints, goals=goals)
             if after_stage:
                 after_stage(name)

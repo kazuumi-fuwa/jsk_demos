@@ -28,10 +28,15 @@ FINGERS = ('thumb_proximal_yaw', 'thumb_proximal_pitch', 'index_proximal', 'midd
            'ring_proximal', 'pinky_proximal')
 FOLLOW_S = .03          # lag of the body behind the commanded pose
 GRIP_S = .5             # a fixed grip pulls the cloth to the pads within this time
+IN_HAND = np.array([.16, -.03, 0.])     # left hand, wrist frame: where a scooped cloth lies in the closed hand
+REACH_M = .06           # a scoop holds only cloth this close to that place
 CLOTH_BIT, ROBOT_BIT, FURNITURE_BIT = 1, 2, 4
 # Stable and faster than real time also while the cloth lies flat (most contacts). 13 x 13 points or
 # 2 ms steps diverge. The cloth does not collide with itself.
 GRID, STEP_S = 11, .0015
+# Fine enough around the hands to look at a grip by the fingers alone (replay_fingers.py); more than ten
+# times slower than real time.
+FINE_M, FINE_STEP_S = .028, .0005
 
 
 class Turnstile:
@@ -54,15 +59,29 @@ class Turnstile:
             time.sleep(.0002)
 
 
-def cloth_grid(length, width, inset_depth, inset_side):
-    """Points and triangles of a flat cloth around its middle; a grid point lies exactly where each hand grips."""
+def cloth_lines(length, width, inset_depth, inset_side, fine=False):
+    """Positions of the grid lines along both directions, around the middle of the cloth (x: away from the
+    robot). Coarse: a grid point lies exactly where each hand grips. Fine: dense where the hands scoop."""
     def line(size, inset):
         return np.array([-size / 2, *np.linspace(-size / 2 + inset, size / 2 - inset, GRID - 2), size / 2])
-    points = [(x, y, 0.) for x in line(length, inset_depth) for y in line(width, inset_side)]
-    triangles = []
-    for i in range(GRID - 1):
-        for j in range(GRID - 1):
-            a, b, c, d = i * GRID + j, (i + 1) * GRID + j, (i + 1) * GRID + j + 1, i * GRID + j + 1
+    if not fine:
+        return line(length, inset_depth), line(width, inset_side)
+
+    def dense(size, both):
+        near = np.arange(8) * FINE_M
+        end = size - (near[-1] if both else 0.)
+        middle = np.linspace(near[-1], end, max(2, round((end - near[-1]) / (2 * FINE_M)) + 1))[1:]
+        return np.array([*near, *middle, *(size - near[::-1][1:] if both else ())]) - size / 2
+    return dense(length, False), dense(width, True)
+
+
+def cloth_grid(rows, columns):
+    """Points and triangles of a flat cloth."""
+    points = [(x, y, 0.) for x in rows for y in columns]
+    triangles, w = [], len(columns)
+    for i in range(len(rows) - 1):
+        for j in range(w - 1):
+            a, b, c, d = i * w + j, (i + 1) * w + j, (i + 1) * w + j + 1, i * w + j + 1
             triangles += [(a, b, c), (a, c, d)]
     return points, triangles
 
@@ -101,11 +120,13 @@ class ClothPhysics:
     read at every step, so whoever owns it moves the robot."""
 
     def __init__(self, room, cloth_mid, cloth_yaw, cloth_z, size, inset, pelvis_z, grasp_offset, closed,
-                 base=(0., 0., 0.), view=False, camera=None, start=True):
+                 base=(0., 0., 0.), view=False, camera=None, start=True, fine=False, overhang=0.):
+        # overhang: cloth_mid is the middle of the stand's edge; that much of the cloth hangs in front of it.
         cfg, cloth = parse_inputs(HERE / 'config/g1_measured.yaml')
         cfg['robot'].update(base_x_m=0., base_y_m=0., base_yaw_rad=0., pelvis_height_m=pelvis_z,
                             initial_arm_positions={})
-        cloth['simulation']['timestep'] = STEP_S
+        self.step_s = FINE_STEP_S if fine else STEP_S
+        cloth['simulation']['timestep'] = self.step_s
         self.length, self.width = size
         self.offset, self.closed, self.base = np.array(grasp_offset, float), closed, base
         self.size_px = camera['size']
@@ -120,6 +141,8 @@ class ClothPhysics:
         def edit(scene):
             option = scene.find('option')
             option.set('solver', 'CG'), option.set('iterations', '30'), option.set('ls_iterations', '10')
+            # With the default friction model the cloth creeps off the stand although friction would hold it.
+            option.set('cone', 'elliptic'), option.set('impratio', '10')
             world = scene.find('worldbody')
             for node in list(world):
                 if node.tag == 'flexcomp' or node.get('name') == 'table':
@@ -160,8 +183,9 @@ class ClothPhysics:
             ET.SubElement(visual, 'map', znear='0.01', zfar='20')
             ET.SubElement(visual, 'headlight', ambient='.4 .4 .4', diffuse='.4 .4 .4')
             # The grid's x axis points away from the robot that faces the stand.
-            points, triangles = cloth_grid(self.length, self.width, *inset)
-            mid = np.array(cloth_mid) + np.array([np.cos(cloth_yaw), np.sin(cloth_yaw)]) * self.length / 2
+            self.rows, self.columns = cloth_lines(self.length, self.width, *inset, fine)
+            points, triangles = cloth_grid(self.rows, self.columns)
+            mid = np.array(cloth_mid) + np.array([np.cos(cloth_yaw), np.sin(cloth_yaw)]) * (self.length / 2 - overhang)
             flex = ET.SubElement(world, 'flexcomp', name='cloth', type='direct',
                                  point=' '.join(str(v) for p in points for v in p),
                                  element=' '.join(str(v) for t in triangles for v in t),
@@ -197,10 +221,11 @@ class ClothPhysics:
         self.grips = {s: m.equality('grip_' + s).id for s in SIDES}
         self.hands = {s: m.body(f'{s}_wrist_yaw_link').id for s in SIDES}
         self.vertex_body = m.flex_vertbodyid.copy()
-        self.grid = np.arange(GRID * GRID).reshape(GRID, GRID)
+        self.grid = np.arange(len(self.rows) * len(self.columns)).reshape(len(self.rows), -1)
         self.pull = {}          # side -> (start time, anchor when gripped)
         self.held, self.lock, self.stop = False, Turnstile(), False
         self.speed, self.fault, self.window, self.recording, self.label = 1., '', None, None, ''
+        self.note = ''
         self.drawn = mujoco.MjData(m)
         self.renderers = None
         mujoco.mj_forward(m, self.data)
@@ -236,24 +261,52 @@ class ClothPhysics:
 
     def say(self, text):
         self.label = text.split('\n')[0]
+        text += '\n' + self.note
         if self.window:
             self.window[1].value = text.encode('ascii', 'replace')[:390]
 
-    def grip(self):
-        """Fix the cloth to both hands (tape). A pure finger grip needs no such help."""
+    def grip(self, scooped=False):
+        """Fix the cloth to both hands: pulled to the pads (tape), or, scooped, where it lies in the closed
+        hand. A pure finger grip needs no such help. Returns the hands that have no cloth in them."""
+        missed = []
         with self.lock:
             for side, eq in self.grips.items():
                 if self.data.eq_active[eq]:
                     continue
                 vertices, body = self.data.flexvert_xpos, self.hands[side]
-                near = int(np.argmin(np.linalg.norm(vertices - self.pad(side), axis=1)))
                 R = self.data.xmat[body].reshape(3, 3)
+                place = self.data.xpos[body] + R @ (IN_HAND * [1., 1. if side == 'left' else -1., 1.])
+                distance = np.linalg.norm(vertices - (place if scooped else self.pad(side)), axis=1)
+                near = int(np.argmin(distance))
+                if scooped and distance[near] > REACH_M:
+                    missed.append(side)
+                    continue
                 self.model.eq_obj1id[eq] = self.vertex_body[near]
                 self.model.eq_data[eq, :3] = 0.
                 self.model.eq_data[eq, 3:6] = R.T @ (vertices[near] - self.data.xpos[body])
-                self.pull[side] = self.data.time, self.model.eq_data[eq, 3:6].copy()
+                if not scooped:
+                    self.pull[side] = self.data.time, self.model.eq_data[eq, 3:6].copy()
                 self.data.eq_active[eq] = 1
             self.held = True
+        return missed
+
+    def hand_over(self):
+        """Somebody brings the cloth: it hangs from both pads at once, its near edge up."""
+        m, d = self.model, self.data
+        with self.lock:
+            left, right = self.pad('left'), self.pad('right')
+            across = (left - right) / np.linalg.norm(left - right)
+            x, y = np.meshgrid(self.rows, self.columns, indexing='ij')
+            inset = self.rows[1] - self.rows[0]
+            down = (x + self.length / 2 - inset).ravel()[:, None] * [0., 0., -1.]
+            wanted = (left + right) / 2 + y.ravel()[:, None] * across + down
+            for vertex, body in enumerate(self.vertex_body):
+                joint = m.body_jntadr[body]
+                axes = d.xaxis[joint:joint + 3]
+                d.qpos[m.jnt_qposadr[joint]:][:3] += axes @ (wanted[vertex] - d.flexvert_xpos[vertex])
+                d.qvel[m.jnt_dofadr[joint]:][:3] = 0.
+            mujoco.mj_forward(m, d)
+        self.grip()
 
     def release(self):
         with self.lock:
@@ -283,7 +336,7 @@ class ClothPhysics:
             if self.window:
                 self.window[0][:] = self.data.qpos
             now = time.monotonic()
-            clock += 10 * STEP_S
+            clock += 10 * self.step_s
             time.sleep(max(clock - now, .0002))
             self.lock.let_others()
             if now > clock + .1:

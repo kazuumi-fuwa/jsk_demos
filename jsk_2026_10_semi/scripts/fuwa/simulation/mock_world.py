@@ -187,10 +187,14 @@ def arguments():
     p.add_argument('--table-near', type=float, default=.96)
     p.add_argument('--table-y', type=float, default=0.)
     p.add_argument('--table-yaw-deg', type=float, default=0.)
-    p.add_argument('--cloth-near', type=float, default=.80, help='distance to the cloth, to the right of the start')
+    p.add_argument('--cloth-near', type=float, default=.80, help='distance to the near edge of the cloth, to the right of the start')
     p.add_argument('--stand-lateral', type=float, default=0.)
     p.add_argument('--stand-yaw-deg', type=float, default=0.)
-    p.add_argument('--stand-height', type=float, default=.70)
+    p.add_argument('--pick-style', choices=('scoop', 'top'), default='scoop',
+                   help='scoop: a high stand, the near edge of the cloth hangs over its edge (config pick.scoop); '
+                        'top: a stand as high as the table, the cloth lies flat')
+    p.add_argument('--stand-height', type=float, help='default: from the config')
+    p.add_argument('--overhang', type=float, help='with scoop: hanging length of the cloth (default: from the config)')
     p.add_argument('--walk-scale', type=float, default=1., help='walked / commanded distance')
     p.add_argument('--turn-scale', type=float, default=1., help='turned / commanded angle')
     p.add_argument('--depth-noise', type=float, default=.004, help='sigma as a fraction of the depth')
@@ -198,6 +202,8 @@ def arguments():
     p.add_argument('--grip', choices=('fixed', 'fingers'), default='fixed',
                    help='with --physics: fix the cloth to the closed hands, or hold it by finger friction only')
     p.add_argument('--view', action='store_true', help='with --physics: open the MuJoCo window')
+    p.add_argument('--fine', action='store_true',
+                   help='with --physics: cloth fine enough for --grip fingers; several times slower than real time')
     p.add_argument('--record', metavar='PATH', help='with --physics: write the motion to PATH.npz and PATH.mjb')
     p.add_argument('--config', default='config/spread_measured.yaml')
     return p.parse_args()
@@ -221,6 +227,12 @@ def main():
     from tf2_ros import (Buffer, StaticTransformBroadcaster, TransformException, TransformListener)
     from visualization_msgs.msg import Marker, MarkerArray
     m = yaml.safe_load(open(args.config))['measured']
+    pick = yaml.safe_load(open('config/spread_walk.yaml'))['pick']
+    scoop = args.pick_style == 'scoop'
+    if args.stand_height is None:
+        args.stand_height = pick['scoop']['stand_height_m'] if scoop else m['table_height_m']
+    overhang = 0. if not scoop else pick['scoop']['overhang_m'] if args.overhang is None else args.overhang
+    gap = .01 if scoop else -.05      # hanging: 1 cm in front of the edge; flat: 5 cm behind it
     pelvis_z, size, top = m['pelvis_height_m'], m['cloth_width_m'], m['table_height_m']
     length = m['cloth_length_m']
     table_yaw, stand_yaw = math.radians(args.table_yaw_deg), -math.pi / 2 + math.radians(args.stand_yaw_deg)
@@ -229,21 +241,21 @@ def main():
     cloth_mid = np.array([args.stand_lateral, -args.cloth_near])
     ahead = rotz(stand_yaw)[:2, 0]
     room = (furniture(table_mid, table_yaw, m['table_depth_m'], m['table_front_width_m'], top, (60, 110, 160)) +
-            furniture(cloth_mid - .05 * ahead, stand_yaw, length + .10, size + .10, args.stand_height, (90, 150, 90)))
+            furniture(cloth_mid + gap * ahead, stand_yaw, length + .10 - overhang, size + .10, args.stand_height, (90, 150, 90)))
 
     context = multiprocessing.get_context('spawn')
     shared = context.Array('d', 5)
     physics, k_colour, k_depth = None, K_COLOUR, K_DEPTH
-    pick = yaml.safe_load(open('config/spread_walk.yaml'))['pick']
     if args.physics:
         from cloth_physics import ClothPhysics
         camera = {**yaml.safe_load(open('simulation/config/camera_visibility.yaml'))['camera'], 'size': (W, H)}
         # MuJoCo's camera looks through the middle of the picture.
         k_colour, k_depth = (np.array([[f, 0., (W - 1) / 2], [0., f, (H - 1) / 2], [0., 0., 1.]])
                              for f in (K_COLOUR[1, 1], K_DEPTH[1, 1]))
-        physics = ClothPhysics(room, cloth_mid, stand_yaw, args.stand_height, (length, size),
+        physics = ClothPhysics(room, cloth_mid + (gap if scoop else 0.) * ahead, stand_yaw, args.stand_height, (length, size),
                                (pick['inset_depth_m'], pick['inset_side_m']), pelvis_z, GRASP_OFFSET,
-                               pick['hands']['positions'], shared, args.view, camera)
+                               pick['hands']['positions'], shared, args.view, camera,
+                               fine=args.fine, overhang=overhang)
 
     if args.record and physics:
         physics.recording = []
@@ -287,19 +299,26 @@ def main():
                 if stage.startswith('GRASP') and ('GRASP CLOTH' in detail or 'held' in detail):
                     physics.fingers(pick['hands']['positions'], pick['hands']['duration_s'])
             before = self.cloth
+            if stage == 'HANDOVER' and before == 'stand':
+                self.cloth = 'given'      # it is held out to the hands before the operator confirms
+                if physics:
+                    physics.hand_over()
             for phrase, where in (('CLOTH ATTACHED', 'hands'), ('CLOTH GRASPED', 'hands'), ('HANDS OPEN', 'table'),
                                   ('CLOTH DETACHED', 'gone'), ('OPEN BOTH HANDS', 'gone')):
                 if detail == 'accepted: ' + phrase:
                     self.cloth = where
             # The next message can replace the one above before it is sent: also go by the step.
-            if self.cloth == 'stand' and stage.startswith(('PICK_LIFT', 'LIFT')):
+            if self.cloth in ('stand', 'given') and stage.startswith(('PICK_LIFT', 'LIFT')):
                 self.cloth = 'hands'
             if self.cloth == 'hands' and stage.startswith(('RAISE', 'WALK_BACK')):
                 self.cloth = 'table'
             if physics and self.cloth != before:
                 if self.cloth == 'hands' and args.grip == 'fixed':
-                    physics.grip()
-                elif self.cloth != 'hands':
+                    missed = physics.grip(scoop and before == 'stand')
+                    if missed:
+                        physics.note = 'NO CLOTH in the closed hand: ' + ' and '.join(missed)
+                        self.get_logger().error('NO CLOTH in the closed hand: ' + ', '.join(missed))
+                elif self.cloth in ('table', 'gone'):
                     physics.release()
                     physics.fingers([0.] * 6, 1.)
 
@@ -347,27 +366,33 @@ def main():
             local = pose(R, [t.translation.x, t.translation.y, t.translation.z])
             return pose(rotz(self.robot[2]), [*self.robot[:2], pelvis_z]) @ local
 
-        def cloth_box(self):
+        def cloth_boxes(self):
             if self.cloth == 'stand':
-                return (np.array([*(cloth_mid + ahead * length / 2), args.stand_height + .003]),
-                        (length, size, .006), stand_yaw, CLOTH)
+                lying = length - overhang
+                boxes = [(np.array([*(cloth_mid + ahead * lying / 2), args.stand_height + .003]),
+                          (lying, size, .006), stand_yaw, CLOTH)]
+                if overhang:
+                    boxes.append((np.array([*cloth_mid, args.stand_height - overhang / 2]),
+                                  (.006, size, overhang), stand_yaw, CLOTH))
+                return boxes
             if self.cloth == 'table':
                 mid = np.array(table_mid) + rotz(table_yaw)[:2, 0] * m['table_depth_m'] / 2
-                return np.array([*mid, top + .003]), (m['table_depth_m'], size, .006), table_yaw, CLOTH
-            if self.cloth == 'hands':
+                return [(np.array([*mid, top + .003]), (m['table_depth_m'], size, .006), table_yaw, CLOTH)]
+            if self.cloth in ('hands', 'given'):
                 grips = [self.body(f'{s}_wrist_yaw_link') @ [*GRASP_OFFSET, 1.] for s in ('left', 'right')]
                 mid = np.mean(grips, 0)[:3]
                 local = rotz(-table_yaw) @ (mid - [*table_mid, 0.])
                 over = -.05 < local[0] < m['table_depth_m'] and abs(local[1]) < .5
                 bottom = max(mid[2] - length, top + .005 if over else .01)
-                return (np.array([mid[0], mid[1], (mid[2] + bottom) / 2]), (.01, size, max(.01, mid[2] - bottom)),
-                        self.robot[2], CLOTH)
+                return [(np.array([mid[0], mid[1], (mid[2] + bottom) / 2]), (.01, size, max(.01, mid[2] - bottom)),
+                         self.robot[2], CLOTH)]
+            return []
 
         def look(self):
             self.robot = tuple(shared[:3])      # one pose for the whole picture
             self.update_belief()
             try:
-                T, cloth = self.body(OPTICAL), None if physics else self.cloth_box()
+                T, cloth = self.body(OPTICAL), [] if physics else self.cloth_boxes()
             except TransformException as exc:
                 self.get_logger().warn(f'waiting for the robot TF: {exc}', throttle_duration_sec=5)
                 return
@@ -376,7 +401,7 @@ def main():
                     raise RuntimeError(physics.fault)
                 image, depth, T = physics.pictures(k_colour[1, 1], k_depth[1, 1])
             else:
-                boxes = room + ([cloth] if cloth else [])
+                boxes = room + cloth
                 image, depth = render(boxes, T, k_colour)[0], render(boxes, T, k_depth)[1]
             stamp = self.get_clock().now().to_msg()
 
@@ -405,9 +430,9 @@ def main():
                     uv, seen = project(points, T, k_colour)
                     seen = seen & seen_from(points, T, k_depth, depth)
                 else:
-                    centre, (l, w, _), yaw, _ = cloth
-                    points = [centre + rotz(yaw) @ [sx * l / 2, sy * w / 2, 0.]
-                              for sx, sy in ((1, 1), (-1, 1), (-1, -1), (1, -1))]
+                    points = [[*(cloth_mid + rotz(stand_yaw)[:2, :2] @ [x, y * size / 2]), args.stand_height + z]
+                              for x, y, z in ((length - overhang, 1, .003), (0., 1, -overhang), (0., -1, -overhang),
+                                              (length - overhang, -1, .003))]
                     uv, seen = project(points, T)
                 for (u, v), ok in zip(uv, seen):
                     if ok:
@@ -421,7 +446,7 @@ def main():
             self.mask.publish(head(self.bridge.cv2_to_imgmsg(mask, 'bgr8')))
             self.debug.publish(head(self.bridge.cv2_to_imgmsg(debug, 'bgr8')))
             out = MarkerArray(markers=[Marker(action=Marker.DELETEALL)])
-            for i, (centre, box, yaw, colour) in enumerate(room + ([cloth] if cloth else [])):
+            for i, (centre, box, yaw, colour) in enumerate(room + cloth):
                 k = head(Marker(ns='mock', id=i, type=Marker.CUBE), 'map')
                 k.pose.position.x, k.pose.position.y, k.pose.position.z = map(float, centre)
                 k.pose.orientation.z, k.pose.orientation.w = math.sin(yaw / 2), math.cos(yaw / 2)
