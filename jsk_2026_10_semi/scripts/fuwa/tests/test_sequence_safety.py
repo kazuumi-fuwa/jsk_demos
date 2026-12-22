@@ -138,6 +138,26 @@ def test_no_terminal_means_hold(tmp_path):
 
 
 # ------------------------------------------------------------ preflight decisions
+def test_close_flow_has_no_long_walk_and_ends_at_the_same_place():
+    import copy
+    import pytest
+    import yaml
+    from g1_measured_spread import planned_near, stationary_target
+    from g1_spread_sequence import close_flow
+    walk = yaml.safe_load((ROOT / 'config/spread_walk.yaml').read_text())
+    before = copy.deepcopy(walk)
+    opt = close_flow(walk)
+    assert walk == before
+    assert [s['name'] for s in opt['sequence'] if 'advance_m' in s] == ['DRAW']
+    assert abs(planned_near(opt, 'DRAW') - planned_near(walk, 'DRAW')) < 1e-6
+    for near in (.36, .39, .42):        # LOWER stays at the table's edge, SPREAD at its place over the table
+        assert abs(stationary_target(opt, 'LOWER', near)[0] - (near - .01)) < 1e-6
+    assert stationary_target(opt, 'SPREAD', .10) == stationary_target(walk, 'SPREAD', .10)
+    for bad in (.12, .7, float('nan')):
+        with pytest.raises(ValueError):
+            close_flow(walk, bad)
+
+
 def test_preflight_what_a_phase_does_not_need_only_warns():
     report = pf.Report()
     report.run('camera', 'needed', lambda: (pf.FAIL, 'x'))

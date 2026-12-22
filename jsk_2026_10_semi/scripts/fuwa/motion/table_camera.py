@@ -106,7 +106,7 @@ def make_table_reader(node, cfg, execute):
     """Reader for an executed hardware (or simulated --fetch or --handover) sequence, else None."""
     seq = cfg.get('sequence') or {}
     simulated = execute == 'simulation' and (seq.get('fetch') or seq.get('align'))  # simulation/mock_world.py
-    if not (execute == 'hardware' or simulated) or not cfg.get('sequence') or cfg.get('no_spread_table'):
+    if not (execute == 'hardware' or simulated) or not cfg.get('sequence') or cfg.get('no_spread_table') or not seq.get('camera', True):
         return None
     try:
         return TableEdgeReader(node, cfg['measured_table'])

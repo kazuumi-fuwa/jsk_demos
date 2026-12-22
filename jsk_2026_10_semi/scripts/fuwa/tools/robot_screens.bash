@@ -5,6 +5,7 @@
 #   DEPTH_SCALE=<metres per unit> tools/robot_screens.bash    whole flow (--fetch)
 #   PART=pick tools/robot_screens.bash                        first half only: stop when the cloth is lifted
 #   PART=spread tools/robot_screens.bash                      second half only: cloth attached to the hands
+#   PART=close tools/robot_screens.bash                       arms only: placed close to the table, no camera
 #   PERCEPTION_ARGS='model_python:=...' ...                   further arguments for perception.launch.py
 #   tools/robot_screens.bash --local                          rehearsal beside a running mock MoveIt (domain 165)
 # Start the robot's bringup and MoveIt first. FUWA_WORKSPACE_SETUP: the workspace's install/setup.bash.
@@ -23,7 +24,11 @@ case "${PART:-all}" in
     all) phase=fetch; flow="--fetch --near-m $near" ;;
     pick) phase=fetch; flow="--fetch --near-m $near --stop-after PICK_LIFT" ;;
     spread) phase=spread; flow="--handover --grasp-mode attached --near-m $near" ;;
-    *) echo "PART must be all, pick or spread" >&2; exit 2 ;;
+    close) phase=spread
+           near="$(python3 -c "import yaml; print(yaml.safe_load(open('config/spread_walk.yaml'))['close']['near_m'])")"
+           flow="--close --grasp-mode attached --near-m $near"
+           echo "Place the robot so that its pelvis is $near m from the table's near edge; replace $near below by the tape's value." ;;
+    *) echo "PART must be all, pick, spread or close" >&2; exit 2 ;;
 esac
 if [[ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
     echo "No screen here (ssh?): run this in a terminal on the PC's own desktop." >&2

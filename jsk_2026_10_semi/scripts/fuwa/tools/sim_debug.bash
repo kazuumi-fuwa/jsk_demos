@@ -4,6 +4,7 @@
 #   tools/sim_debug.bash                          whole flow (--fetch)
 #   PART=pick tools/sim_debug.bash                 first half only: fetch the cloth, stop when it is lifted
 #   PART=spread tools/sim_debug.bash              second half only: the cloth is attached to the hands, then spread
+#   PART=close tools/sim_debug.bash               the robot already stands close to the table: no camera, no long walk
 #   PICK=top tools/sim_debug.bash                 pick from above, from a stand as low as the table
 #   tools/sim_debug.bash --nominal-walk           further options for g1_spread_sequence.py
 #   WORLD_ARGS='--turn-scale 0.93 --walk-scale 1.05' tools/sim_debug.bash     walk and turn badly
@@ -23,10 +24,13 @@ case "${PART:-all}" in
     all) flow=(--fetch) ;;
     pick) flow=(--fetch --stop-after PICK_LIFT) ;;
     spread) flow=(--handover --grasp-mode attached --near-m 0.96) ;;
-    *) echo "PART must be all, pick or spread" >&2; exit 1 ;;
+    close) flow=(--close --grasp-mode attached)
+           near="$(python3 -c "import yaml; print(yaml.safe_load(open('config/spread_walk.yaml'))['close']['near_m'])")"
+           WORLD_ARGS="--table-near $near $WORLD_ARGS" ;;
+    *) echo "PART must be all, pick, spread or close" >&2; exit 1 ;;
 esac
 PICK="${PICK:-scoop}"
-if [[ "${PART:-all}" != spread ]]; then flow+=(--pick-style "$PICK"); fi
+if [[ "${PART:-all}" =~ ^(all|pick)$ ]]; then flow+=(--pick-style "$PICK"); fi
 WORLD_ARGS="--pick-style $PICK $WORLD_ARGS"
 logs="$(mktemp -d /tmp/fuwa_sim_debug_XXXX)"
 pids=()

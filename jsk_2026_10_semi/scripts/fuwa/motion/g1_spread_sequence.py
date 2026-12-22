@@ -33,7 +33,9 @@ stops, and a recovery menu (HOLD / RELEASE / RETRACE / SAFE POSE) is offered
 (motion/sequence_recovery.py). Nothing moves without a typed confirmation.
 """
 import argparse
+import copy
 import json
+import math
 import os
 from pathlib import Path
 import sys
@@ -43,6 +45,24 @@ import yaml
 
 from g1_measured_spread import load_walk
 from g1_spread_cloth import run_ros
+
+
+def close_flow(walk_opt, near_m=None):
+    """--close: the sequence for a robot that already stands close to the table (a copy of the config)."""
+    c, opt = walk_opt.get('close') or {}, copy.deepcopy(walk_opt)
+    near = float(c['near_m'] if near_m is None else near_m)
+    behind, tolerance = float(c['arms_behind_edge_m']), float(c['near_tolerance_m'])
+    final = float(opt['initial_near_m']) - sum(s.get('advance_m', 0.) for s in opt['sequence'])
+    if not all(map(math.isfinite, (near, behind, tolerance))) or not final + .05 <= near <= .60 or not 0 < tolerance <= .05:
+        raise ValueError(f'close.near_m must be {final + .05:.2f}..0.60 m and close.near_tolerance_m at most 0.05 m')
+    opt['sequence'] = [s for s in opt['sequence'] if s['name'] != 'APPROACH']
+    for step in opt['sequence']:
+        if step['name'] in ('PREPARE', 'LIFT', 'LOWER'):
+            step['target'][0] = round(near - behind, 4)
+        elif step['name'] == 'DRAW':
+            step['advance_m'] = round(near - final, 4)
+    opt['initial_near_m'], opt['initial_near_tolerance_m'] = near, tolerance
+    return opt
 
 
 STOP_CHOICES = ('PICK_DESCEND', 'GRASP', 'PICK_LIFT')
@@ -82,6 +102,9 @@ def argument_errors(args, walk_opt):
         errors.append('--reach-only/--stop-after require --pick-from')
     if args.pick_from and args.return_from:
         errors.append('--pick-from cannot be combined with --return-from')
+    if getattr(args, 'close', False) and (not args.handover or camera):
+        errors.append('--close takes the cloth by hand and uses no camera (no --fetch, --pick-from, --return-from '
+                      'or --near-m camera)')
     if args.handover and (args.pick_from or args.return_from):
         errors.append('--handover is for the spread phase alone (no --pick-from/--return-from)')
     if args.pick_from not in (None, 'live') and not Path(args.pick_from).is_file():
@@ -92,7 +115,7 @@ def argument_errors(args, walk_opt):
     if args.near_m is not None and not camera and not args.return_from and not args.pick_from:
         tolerance = float(walk_opt.get('initial_near_tolerance_m', 0.15))
         offset = args.near_m - float(walk_opt['initial_near_m'])
-        if abs(offset) > tolerance:
+        if abs(offset) > tolerance + 1e-9:
             errors.append(f'--near-m {args.near_m:.3f} is {offset:+.3f} m from initial_near_m '
                           f'{walk_opt["initial_near_m"]:.3f} (allowed ±{tolerance:.2f}); re-position the robot')
     return errors
@@ -154,6 +177,9 @@ def main():
                    help='hands: close the fingers; attached: the operator attaches (tapes) the cloth')
     p.add_argument('--handover', action='store_true',
                    help='Spread phase alone: after PREPARE, grasp/attach the cloth the operator hands over')
+    p.add_argument('--close', action='store_true',
+                   help='The robot already stands close to the table (config close.near_m): no camera and no long walk, '
+                        'only a short step forward before spreading (implies --handover)')
     p.add_argument('--return-from', type=Path, metavar='LOG_DIR',
                    help='Only retrace the stage endpoints recorded in LOG_DIR/history.json back to its start pose')
     args = p.parse_args()
@@ -162,6 +188,10 @@ def main():
     args.pick_style = args.pick_style or ('scoop' if args.fetch else 'top')
 
     walk_opt = yaml.safe_load(Path(args.walk).read_text())
+    if args.close:
+        if not (args.fetch or args.pick_from or args.return_from):
+            args.handover = True
+        walk_opt = close_flow(walk_opt)
     errors = argument_errors(args, walk_opt)
     if errors:
         p.error('; '.join(errors))
@@ -183,6 +213,8 @@ def main():
     execute = args.mode if args.execute else None
     cfg, opt, controllers = load_walk(args.config, args.walk, near, args.y_m, args.yaw_rad, args.mode,
                                       execute, fixed_pelvis=args.mode == 'simulation')
+    if args.close:
+        opt = close_flow(opt)
     pick = pick_config = None
     if args.pick_from or args.handover:
         from cloth_pick_stages import load_pick_config
@@ -196,7 +228,7 @@ def main():
         if pick_config['surface_object_id']:
             cfg['required_objects'].append(pick_config['surface_object_id'])
     align = None
-    if args.handover:       # second half alone: square up to the table before taking the cloth
+    if args.handover and not args.close:       # second half alone: square up to the table before taking the cloth
         from fetch_cloth import load_fetch
         align = load_fetch(opt)
     fetch = None
@@ -235,11 +267,11 @@ def main():
     cfg['sequence'] = {'log_dir': str(log_dir), 'nominal_walk': args.nominal_walk,
                        'return_from': str(history) if history else None, 'walk': args.walk_mode,
                        'pick': pick, 'fetch': fetch, 'pick_config': pick_config, 'handover': args.handover,
-                       'grasp_mode': args.grasp_mode, 'align': align,
+                       'grasp_mode': args.grasp_mode, 'align': align, 'camera': not args.close,
                        # Pick and handover start empty-handed; a plain spread phase may hold the cloth.
                        'holding_at_start': False if (pick or args.handover) else None}
     what = ('RETURN ONLY' if history else f'PICK until {stop_after}' if stop_after else
-            'FETCH + SEQUENCE' if fetch else 'PICK + SEQUENCE' if pick else 'SPREAD with HANDOVER' if args.handover else 'SEQUENCE')
+            'FETCH + SEQUENCE' if fetch else 'PICK + SEQUENCE' if pick else 'SPREAD from close to the table' if args.close else 'SPREAD with HANDOVER' if args.handover else 'SEQUENCE')
     print(f"{(execute or 'PLAN ONLY').upper()} / {what} / "
           f"scene {args.mode} / near {near:.3f} m / walk {args.walk_mode} / log {log_dir}", flush=True)
     run_ros(cfg, {}, walk_stage=(opt, 'SEQUENCE'), execute=execute, controllers=controllers)
