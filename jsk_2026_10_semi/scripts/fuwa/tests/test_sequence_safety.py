@@ -395,3 +395,25 @@ def test_bent_motion_keeps_its_ends_and_timing_and_matches_its_velocities():
     assert np.abs(np.gradient(v, times, axis=0) - acc)[1:-1].max() < 1e-2
     crooked = NS(joint_names=['p', 'q'], points=[NS(positions=x, velocities=[], accelerations=[]) for x in ([0., 0.], [.5, .2], [1., 0.])])
     assert not bend_through(crooked, {'q': 1.}) and crooked.points[1].positions == [.5, .2]
+
+
+def test_robot_state_is_read_again_until_the_joints_hold_still():
+    from g1_spread_cloth import StateMismatch, until_settled
+    ticks, answers = iter(range(100)), iter([StateMismatch('Robot moved: L_thumb'), StateMismatch('x'), 'state'])
+
+    def read():
+        answer = next(answers)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+    assert until_settled(read, clock=lambda: next(ticks)) == 'state'
+
+    def never():
+        raise StateMismatch('Stale joint state: R_thumb')
+    with pytest.raises(RuntimeError, match='No fresh /joint_states.*Stale joint state: R_thumb'):
+        until_settled(never, clock=lambda: next(ticks))
+
+    def other():
+        raise RuntimeError('Missing collision objects')
+    with pytest.raises(RuntimeError, match='Missing'):
+        until_settled(other, clock=lambda: next(ticks))

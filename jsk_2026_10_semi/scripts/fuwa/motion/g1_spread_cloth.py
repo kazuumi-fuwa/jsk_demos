@@ -39,6 +39,27 @@ def independent_robot_joints(path):
     return tuple(names)
 
 
+class StateMismatch(RuntimeError):
+    """The joints do not (yet) agree with the Planning Scene's robot state."""
+
+
+def until_settled(read_once, limit_s=10., clock=None):
+    """Read the robot state again until it holds still. Fingers go on moving after the hand controller reports
+    completion, and a state read once then never matches again (robot, 2026-12-22)."""
+    import time
+    clock = clock or time.monotonic
+    end, told = clock() + limit_s, False
+    while True:
+        try:
+            return read_once()
+        except StateMismatch as exc:
+            if clock() >= end:
+                raise RuntimeError(f'No fresh /joint_states matching the planning scene ({exc})') from exc
+            if not told:
+                told = True
+                print(f'関節の動きが落ち着くのを待っています（最大 {limit_s:.0f} 秒）: {exc}', flush=True)
+
+
 def scene_joint_values(cfg, state):
     names=list(state.joint_state.name);values=list(state.joint_state.position)
     if len(names)!=len(values) or len(set(names))!=len(names):raise ValueError('Invalid scene robot state')
@@ -593,6 +614,8 @@ def run_ros(cfg, targets, return_pose=None, execute=None, controllers=None, loca
         on_joints = CornerReach.on_joints
         now_ns = CornerReach.now_ns
         def initial(self):
+            return until_settled(self.read_initial)
+        def read_initial(self):
             if not self.scene.wait_for_service(timeout_sec=5.0):
                 raise RuntimeError('/get_planning_scene unavailable')
             req = GetPlanningScene.Request()
@@ -626,7 +649,7 @@ def run_ros(cfg, targets, return_pose=None, execute=None, controllers=None, loca
                 if (not frame_ok or not pose_ok or actual.meshes!=expected.meshes or
                     actual.mesh_poses!=expected.mesh_poses or actual.primitives or actual.planes):
                     raise RuntimeError('Registered table geometry differs from measured table configuration')
-            deadline = time.monotonic() + 5.0
+            deadline, reason = time.monotonic() + 1.0, 'no /joint_states'
             while time.monotonic() < deadline:
                 rclpy.spin_once(self, timeout_sec=.05)
                 try:
@@ -635,9 +658,10 @@ def run_ros(cfg, targets, return_pose=None, execute=None, controllers=None, loca
                     if PELVIS in required:
                         check_start_state({PELVIS:joints[PELVIS]},self.joints,now,tolerance=cfg['planning']['pelvis_height']['tolerance'])
                     break
-                except ValueError:
+                except ValueError as exc:
+                    reason = str(exc).replace('; discard plan and retry', '')
                     continue
-            else: raise RuntimeError('No fresh /joint_states matching the planning scene')
+            else: raise StateMismatch(reason)
             state.is_diff = False
             return state, {n: joints[n] for n in WAIST+((PELVIS,) if cfg['planning'].get('pelvis_height') else ())}
         def plan_one(self, name, goal):
