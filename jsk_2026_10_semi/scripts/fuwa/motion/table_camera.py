@@ -17,6 +17,7 @@ REPEAT_TOLERANCE_M = 0.01    # CAMERA measures again and must find the displayed
 EXPECTED_TOLERANCE_M = 0.10  # further from the commanded distance: another surface, or a bad walk
 LOWER_TOLERANCE_M = 0.02
 DEPTH_SCALE = 0.001
+MAX_DELAY_S = 10.            # how late an image may arrive
 
 
 def side_text(y_m):
@@ -71,18 +72,28 @@ class TableEdgeReader:
         import rclpy
         from robot_clock import robot_now_ns
         from table_edge_reader import estimate_frames, summarize
-        self.source.messages.clear()          # nothing seen before the robot stopped
-        end = time.monotonic() + seconds
-        while time.monotonic() < end + .2:    # a little longer for the TF of the last images
+        # Only images TAKEN from now on (nothing seen before the robot stopped). They may arrive seconds
+        # late over a busy network, so wait for them instead of judging by the time of arrival.
+        since = robot_now_ns(self.node)
+        taken = lambda m: m.header.stamp.sec * 10**9 + m.header.stamp.nanosec
+        self.source.messages.clear()
+        end = time.monotonic() + seconds + MAX_DELAY_S
+        fresh, delay, done = [], 0., None
+        while time.monotonic() < (end if done is None else min(end, done)):
             rclpy.spin_once(self.node, timeout_sec=.05)
-        messages = [m for arrived, m in self.source.messages if arrived <= end]
-        now = robot_now_ns(self.node) / 1e9
-        fresh = [m for m in messages
-                 if abs(now - m.header.stamp.sec - m.header.stamp.nanosec / 1e9) <= seconds + .5]
-        if not messages or self.source.info is None:
+            messages = [m for _, m in self.source.messages]
+            if messages:
+                delay = (robot_now_ns(self.node) - taken(messages[-1])) / 1e9
+            fresh = [m for m in messages if since <= taken(m) <= since + int(seconds * 1e9)]
+            if done is None and messages and taken(messages[-1]) >= since + int(seconds * 1e9):
+                done = time.monotonic() + .2      # a little longer for the TF of the last images
+        if not self.source.messages or self.source.info is None:
             raise RuntimeError('no depth images')
+        if delay > 1.:
+            print(f'The camera images arrive {delay:.1f} s late (busy network? close rqt and RViz views of images).',
+                  flush=True)
         if not fresh:
-            raise RuntimeError('depth images have old time stamps')
+            raise RuntimeError(f'depth images have old time stamps ({delay:.1f} s)')
         frames, errors = self.source.frames(fresh, MAX_FRAMES, DEPTH_SCALE)
         if not frames:
             raise RuntimeError(next(iter(errors), 'no usable image'))
