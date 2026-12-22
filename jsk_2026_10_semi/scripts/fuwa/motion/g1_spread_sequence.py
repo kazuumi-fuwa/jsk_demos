@@ -195,6 +195,10 @@ def main():
                 'approach': args.approach}
         if pick_config['surface_object_id']:
             cfg['required_objects'].append(pick_config['surface_object_id'])
+    align = None
+    if args.handover:       # second half alone: square up to the table before taking the cloth
+        from fetch_cloth import load_fetch
+        align = load_fetch(opt)
     fetch = None
     if args.fetch:
         from fetch_cloth import assumed_stand, fit_scoop, load_fetch
@@ -231,7 +235,7 @@ def main():
     cfg['sequence'] = {'log_dir': str(log_dir), 'nominal_walk': args.nominal_walk,
                        'return_from': str(history) if history else None, 'walk': args.walk_mode,
                        'pick': pick, 'fetch': fetch, 'pick_config': pick_config, 'handover': args.handover,
-                       'grasp_mode': args.grasp_mode,
+                       'grasp_mode': args.grasp_mode, 'align': align,
                        # Pick and handover start empty-handed; a plain spread phase may hold the cloth.
                        'holding_at_start': False if (pick or args.handover) else None}
     what = ('RETURN ONLY' if history else f'PICK until {stop_after}' if stop_after else

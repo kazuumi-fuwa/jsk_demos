@@ -150,7 +150,7 @@ class PromptTests(unittest.TestCase):
         robot, row = self.draw(FakeReader(seen(.105), seen(.108)), ['CAMERA'])
         self.assertIn('cam to use 0.105', robot.prompts[0])
         self.assertEqual((row['near_m'], row['near_source'], row['camera_near_m'], row['dead_reckoned_near_m']),
-                         (.105, 'camera', .105, .11))
+                         (.105, 'camera', .105, .10))
 
     def test_camera_is_refused_when_it_no_longer_holds(self):
         for again in (seen(None), seen(.105, False), seen(.120)):
@@ -164,7 +164,7 @@ class PromptTests(unittest.TestCase):
 
     def test_camera_outside_the_window_leads_to_a_correction_walk(self):
         robot, row = self.draw(FakeReader(seen(.15), seen(.15), seen(.11), seen(.11)), ['CAMERA', 'CAMERA'])
-        self.assertEqual(robot.walks, [('DRAW', .28), ('DRAW CORRECTION', .04)])
+        self.assertEqual(robot.walks, [('DRAW', .29), ('DRAW CORRECTION', .05)])
         self.assertEqual((row['near_m'], row['near_source']), (.11, 'camera'))
 
     def test_enter_alone_is_never_enough_on_hardware(self):

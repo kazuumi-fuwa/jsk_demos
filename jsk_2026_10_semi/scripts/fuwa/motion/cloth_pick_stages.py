@@ -191,10 +191,10 @@ def lift_height(opt):
     raise ValueError('Walk config has no LIFT stage to continue from')
 
 
-def lift_points(session):
-    """LIFT in front of the robot, wherever the spread table is."""
+def lift_points(session, name='LIFT'):
+    """LIFT (or PREPARE) in front of the robot, wherever the spread table is."""
     opt = session.opt
-    x, height, _ = next(s['target'] for s in opt['sequence'] if s['name'] == 'LIFT')
+    x, height, _ = next(s['target'] for s in opt['sequence'] if s['name'] == name)
     z, half = height - session.cfg['measured_table']['pelvis_height_m'], opt['spacing_m'] / 2
     return {'left': [x, half, z], 'right': [x, -half, z]}
 

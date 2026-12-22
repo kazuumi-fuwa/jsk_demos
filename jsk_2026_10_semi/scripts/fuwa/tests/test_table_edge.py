@@ -61,6 +61,31 @@ def estimate(depth, **kw):
     return estimate_table_edges(depth, K, T, TABLE, **kw)
 
 
+def trapezoid(near, y, yaw_deg, extra=()):
+    """The real table shape (0.60 m in front, 0.70 m behind), its near-edge midpoint at (near, y)."""
+    c, s = math.cos(math.radians(yaw_deg)), math.sin(math.radians(yaw_deg))
+    forward, left, middle = np.array([c, s, 0]), np.array([-s, c, 0]), np.array([near, y, TOP])
+    widths = [.60 + .10 * (i + .5) / 10 for i in range(10)]
+    parts = [rectangle([-5, -10, FLOOR], [20, 0, 0], [0, 20, 0]), *(rectangle(*e) for e in extra),
+             *(rectangle(middle + forward * .05 * i - left * w / 2, forward * .05, left * w) for i, w in enumerate(widths))]
+    depth = np.min(parts, axis=0)
+    return np.where(np.isfinite(depth), depth, 0.)
+
+
+class SidewaysTests(unittest.TestCase):
+    def test_middle_of_the_near_edge_however_the_table_stands(self):
+        for y, yaw in ((0., 0.), (.12, 10.), (-.20, -12.), (.30, 0.), (-.30, 15.)):
+            r = estimate(noisy(trapezoid(.96, y, yaw), .004, .05))
+            self.assertLess(abs(r['centre_y_m'] - y), .005, (y, yaw))
+            self.assertLess(abs(math.degrees(r['yaw_rad']) - yaw), .8)
+
+    def test_no_middle_when_a_side_is_hidden_or_the_width_is_wrong(self):
+        box = ([.80, .20, -.8], [0, .3, 0], [0, 0, .95])          # stands in front of the left side
+        self.assertIsNone(estimate(trapezoid(.96, 0., 0., [box]))['centre_y_m'])
+        wide = {**TABLE, 'table_front_width_m': .90, 'table_rear_width_m': 1.0}
+        self.assertIsNone(estimate_table_edges(trapezoid(.96, 0., 0.), K, T, wide)['centre_y_m'])
+
+
 class TableEdgeTests(unittest.TestCase):
     def assert_edge(self, value, truth, tol=.006):
         self.assertIsNotNone(value)

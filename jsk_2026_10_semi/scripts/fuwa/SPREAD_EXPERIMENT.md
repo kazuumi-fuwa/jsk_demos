@@ -131,8 +131,8 @@ python3 motion/g1_spread_sequence.py --mode hardware --execute \
 
 ```bash
 python3 motion/g1_measured_spread.py --plan-stage LIFT --near-m 0.96 --execute hardware
-python3 motion/g1_measured_spread.py --plan-stage SPREAD_ALL --near-m 0.11 --execute hardware
-python3 motion/g1_measured_spread.py --plan-stage RETURN --near-m 0.11 --return-pose <saved.json> --execute hardware
+python3 motion/g1_measured_spread.py --plan-stage SPREAD_ALL --near-m 0.10 --execute hardware
+python3 motion/g1_measured_spread.py --plan-stage RETURN --near-m 0.10 --return-pose <saved.json> --execute hardware
 ```
 
 ## 5. ローカル模擬環境での確認（実機に接続しない）

@@ -51,11 +51,13 @@ sequence:
   # camera, then walk the rest. The held cloth hides the table closer than about 0.55 m.
   - {name: APPROACH, advance_m: 0.57, stop_window_m: [-0.03, 0.01], camera_checkpoint_near_m: 0.60}
   - {name: LOWER, target: [0.38, 0.86, 0.0]}
-  - {name: DRAW, advance_m: 0.28, stop_window_m: [-0.03, 0.005]}
-  - {name: SPREAD_1, target: [0.46, 0.86, 0.06]}
-  - {name: SPREAD_2, target: [0.54, 0.86, 0.13]}
-  - {name: SPREAD_3, target: [0.59, 0.86, 0.17]}
-  - {name: SPREAD, target: [0.61, 0.86, 0.195]}
+  # Stop at 0.10 (0.08..0.11): there SPREAD is in reach with the table up to 3 cm to one side and 3 deg off;
+  # from 0.11 on it is not (IK, 2026-12-22). The hands' place over the table is the same at any distance.
+  - {name: DRAW, advance_m: 0.29, stop_window_m: [-0.02, 0.01]}
+  - {name: SPREAD_1, target: [0.45, 0.86, 0.06]}
+  - {name: SPREAD_2, target: [0.53, 0.86, 0.13]}
+  - {name: SPREAD_3, target: [0.58, 0.86, 0.17]}
+  - {name: SPREAD, target: [0.60, 0.86, 0.195]}
 # After SPREAD (replaces the retrace RETURN_1..7): the operator opens both hands
 # and confirms, RAISE lifts both grasp points straight up by raise_m (waist kept),
 # then the operator walks BACK until the table near edge is back_to_m ahead of the
@@ -70,6 +72,7 @@ return:
 fetch:
   turn_to_cloth_rad: -1.5708   # negative = to the right
   turn_speed_rad_s: 0.30       # reference maximum 0.5
+  side_tolerance_m: 0.03       # walk sideways when the table's middle is further off than this; the rest the arms take
   turn_tolerance_rad: 0.05     # correct the direction above this, from the cloth edge / the camera
   turn_margin_rad: 0.15        # also check collisions this far past the commanded angle
   max_corrections: 2

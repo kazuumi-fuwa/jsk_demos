@@ -46,6 +46,8 @@ def table_line(summary):
     if summary['near_m'] is None:
         return 'TABLE  not measured: ' + (', '.join(summary['reasons']) or 'too few frames'), False
     text = f'TABLE  {summary["near_m"]:.3f} m ({summary["source"]}), {summary["yaw_deg"]:+.1f} deg'
+    if summary.get('centre_y_m') is not None:
+        text += f', middle {abs(summary["centre_y_m"]) * 100:.0f} cm {"left" if summary["centre_y_m"] >= 0 else "right"}'
     return (text + '  ' + '; '.join(summary['warnings']), not summary['warnings'])
 
 
@@ -86,7 +88,8 @@ def main():
     from table_edge_reader import DepthSource, estimate_frames, summarize
     cfg = yaml.safe_load(open(args.config))
     limits = limits_from_config(cfg)
-    table = {k: cfg['measured'][k] for k in ('table_depth_m', 'table_height_m', 'pelvis_height_m')}
+    table = {k: cfg['measured'][k] for k in ('table_depth_m', 'table_height_m', 'pelvis_height_m', 'table_front_width_m',
+                                         'table_rear_width_m')}
     rclpy.init()
     node, bridge, seen = rclpy.create_node('perception_monitor'), CvBridge(), {}
 

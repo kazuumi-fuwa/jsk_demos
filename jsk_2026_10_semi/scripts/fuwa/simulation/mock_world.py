@@ -45,11 +45,12 @@ def pose(R, t):
     return T
 
 
-def drive(state, v, w, dt):
-    """Planar robot pose after dt seconds of constant velocity."""
+def drive(state, v, w, dt, side=0.):
+    """Planar robot pose after dt seconds of constant velocity (side: to the left)."""
     x, y, a = state
     mid = a + w * dt / 2
-    return x + v * math.cos(mid) * dt, y + v * math.sin(mid) * dt, a + w * dt
+    return (x + (v * math.cos(mid) - side * math.sin(mid)) * dt,
+            y + (v * math.sin(mid) + side * math.cos(mid)) * dt, a + w * dt)
 
 
 def furniture(near_mid, yaw, depth, width, height, colour):
@@ -138,7 +139,7 @@ def rotation(q):
 
 def legs(shared, pelvis_z, walk_scale, turn_scale):
     """Walks on /cmd_vel. In its own process: neither the drawing nor the physics may delay a command.
-    shared: x, y, yaw, forward speed, turn speed (read by the room)."""
+    shared: x, y, yaw, forward speed, turn speed, sideways speed (read by the room)."""
     import rclpy
     from geometry_msgs.msg import TransformStamped, Twist
     from rclpy.node import Node
@@ -147,18 +148,18 @@ def legs(shared, pelvis_z, walk_scale, turn_scale):
     class Legs(Node):
         def __init__(self):
             super().__init__('mock_legs')
-            self.robot, self.command, self.clock_s = (0., 0., 0.), (0., 0.), time.monotonic()
+            self.robot, self.command, self.clock_s = (0., 0., 0.), (0., 0., 0.), time.monotonic()
             self.tf = TransformBroadcaster(self)
             self.create_subscription(Twist, '/cmd_vel', self.on_command, 10)
             self.create_timer(.01, self.step)
 
         def on_command(self, msg):
             self.advance()
-            self.command = msg.linear.x * walk_scale, msg.angular.z * turn_scale
+            self.command = msg.linear.x * walk_scale, msg.angular.z * turn_scale, msg.linear.y * walk_scale
 
         def advance(self):
             now = time.monotonic()
-            self.robot = drive(self.robot, *self.command, now - self.clock_s)
+            self.robot = drive(self.robot, *self.command[:2], now - self.clock_s, self.command[2])
             self.clock_s = now
 
         def step(self):
@@ -244,7 +245,7 @@ def main():
             furniture(cloth_mid + gap * ahead, stand_yaw, length + .10 - overhang, size + .10, args.stand_height, (90, 150, 90)))
 
     context = multiprocessing.get_context('spawn')
-    shared = context.Array('d', 5)
+    shared = context.Array('d', 6)
     physics, k_colour, k_depth = None, K_COLOUR, K_DEPTH
     if args.physics:
         from cloth_physics import ClothPhysics

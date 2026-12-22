@@ -42,6 +42,8 @@ def report(summary):
              edge('far edge ', summary['far'], '' if far is None else f' -> near {far:.3f} m')]
     if summary['yaw_deg'] is not None:
         lines.append(f'table yaw {summary["yaw_deg"]:+.1f} deg, top {summary["table_top_m"]:+.3f} m from the pelvis')
+    if summary.get('centre_y_m') is not None:
+        lines.append(f'middle of the near edge {summary["centre_y_m"]:+.3f} m sideways (positive = left)')
     lines += [f'  {n} frames: {why}' for why, n in summary['reasons'].items()]
     lines += [f'WARN  {w}' for w in summary['warnings']]
     if summary['near_m'] is None:
@@ -109,7 +111,8 @@ def main():
     if args.duration <= 0 or args.max_frames < MIN_VALID or args.depth_scale <= 0:
         p.error(f'--duration and --depth-scale must be positive, --max-frames at least {MIN_VALID}')
     measured = yaml.safe_load(args.config.read_text())['measured']
-    table = {k: float(measured[k]) for k in ('table_depth_m', 'table_height_m', 'pelvis_height_m')}
+    table = {k: float(measured[k]) for k in ('table_depth_m', 'table_height_m', 'pelvis_height_m', 'table_front_width_m',
+                                         'table_rear_width_m')}
 
     import rclpy
     rclpy.init()

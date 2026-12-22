@@ -29,6 +29,7 @@ def test_points_behind_a_hand_are_not_seen():
 def test_drive_turns_and_walks():
     x, y, a = mw.drive((0., 0., 0.), 0., -math.pi / 2, 1.)
     assert mw.drive((x, y, a), .1, 0., 2.) == pytest.approx((0., -.2, -math.pi / 2))
+    assert mw.drive((x, y, a), 0., 0., 2., .1) == pytest.approx((.2, 0., -math.pi / 2))      # its left is +x now
 
 
 def test_cloth_has_a_point_at_each_grip():

@@ -6,13 +6,16 @@
 There is no odometry. The Planning Scene is kept in the pelvis frame, so every commanded walk
 and turn moves the table AND the stand in it, and the whole body is checked along the way.
 Commanded motion is only a prediction: at the stand the perceived cloth corrects it, back at
-the table the head camera or the operator does. The table's sideways offset is NOT measured.
+the table the head camera or the operator does.
+align_to_table is also used by the second half alone (--handover), before it takes the cloth.
 """
 import math
 
 from cloth_pick_stages import _number, edge_frame, stand_shape
+from table_camera import side_text
 
 MAX_TYPED_TURN_DEG = 20.
+MAX_SIDE_M = .40
 SLACK_M = .01           # the cloth between the hands is not stretched
 SWEEP_WALK_M, SWEEP_TURN_RAD = 0.02, math.radians(4.)
 
@@ -23,7 +26,7 @@ def load_fetch(opt):
         raise ValueError('Walk config requires a fetch section for --fetch')
     ranges = {'turn_to_cloth_rad': (-math.pi, math.pi), 'turn_speed_rad_s': (.05, .5),
               'turn_tolerance_rad': (.01, .15), 'turn_margin_rad': (0., .35), 'max_corrections': (0, 4),
-              'cloth_near_m': (.40, 1.50), 'view_near_m': (.35, .65), 'cloth_height_m': (.30, 1.10)}
+              'side_tolerance_m': (.01, .10), 'cloth_near_m': (.40, 1.50), 'view_near_m': (.35, .65), 'cloth_height_m': (.30, 1.10)}
     out = {k: _number(f.get(k), 'fetch.' + k, *r) for k, r in ranges.items()}
     out['max_corrections'] = int(out['max_corrections'])
     return out
@@ -41,9 +44,10 @@ def fit_scoop(pick, fetch, opt, cloth_width_m):
 
 
 # ------------------------------------------------------------------ geometry
-def after_motion(pose, forward, turn):
-    """(x, y, yaw) of a fixed object in the pelvis frame after the robot walks, then turns left by turn."""
-    x, y, yaw = pose[0] - forward, pose[1], pose[2] - turn
+def after_motion(pose, forward, turn, side=0.):
+    """(x, y, yaw) of a fixed object in the pelvis frame after the robot walks (side: to its left),
+    then turns left by turn."""
+    x, y, yaw = pose[0] - forward, pose[1] - side, pose[2] - turn
     c, s = math.cos(turn), math.sin(turn)
     return c * x + s * y, -s * x + c * y, math.atan2(math.sin(yaw), math.cos(yaw))
 
@@ -81,6 +85,11 @@ def edge_yaw(corners):
 
 
 # ------------------------------------------------------------------ robot side
+def settings(session):
+    seq = session.cfg['sequence']
+    return seq.get('fetch') or seq['align']
+
+
 def place(session, pose):
     """Put the table (with the stand) at pose. Unlike set_table it may be beside or behind the robot."""
     session.place_world(pose, confirm=approve_once(session))
@@ -95,32 +104,34 @@ def approve_once(session):
     return confirm
 
 
-def sweep(session, state, forward=0., turn=0., margin=0.):
+def sweep(session, state, forward=0., turn=0., margin=0., side=0.):
     """Whole-body check along a walk or turn; leaves the world as predicted after it."""
     start = table_pose(session.cfg['measured_table'])
     reach = turn + math.copysign(margin, turn) if turn else 0.
-    count = max(1, math.ceil(max(abs(forward) / SWEEP_WALK_M, abs(reach) / SWEEP_TURN_RAD)))
+    count = max(1, math.ceil(max(abs(forward) / SWEEP_WALK_M, abs(side) / SWEEP_WALK_M, abs(reach) / SWEEP_TURN_RAD)))
     for i in range(1, count + 1):
-        place(session, after_motion(start, forward * i / count, reach * i / count))
+        place(session, after_motion(start, forward * i / count, reach * i / count, side * i / count))
         session.valid(state)
-    place(session, after_motion(start, forward, turn))
-    print(f'Sweep {forward:+.3f} m, {math.degrees(turn):+.0f} deg: {count} samples valid', flush=True)
+    place(session, after_motion(start, forward, turn, side))
+    print(f'Sweep {forward:+.3f} m, side {side:+.3f} m, {math.degrees(turn):+.0f} deg: {count} samples valid', flush=True)
 
 
-def move(session, state, waist, label, forward=0., turn=0.):
-    """Checked and confirmed open-loop walk or turn. Returns the state after it."""
+def move(session, state, waist, label, forward=0., turn=0., side=0.):
+    """Checked and confirmed open-loop walk, turn or sidestep (one of them). Returns the state after it."""
     from g1_spread_cloth import PELVIS
     from g1_measured_spread import joint_values
-    fetch, node = session.cfg['sequence']['fetch'], session.node
+    fetch, node = settings(session), session.node
     node.stage = label
     before, height = node.fk(state), joint_values(state)[PELVIS]
-    sweep(session, state, forward, turn, fetch['turn_margin_rad'])
+    sweep(session, state, forward, turn, fetch['turn_margin_rad'], side)
     if not session.execute:
         print(f'{label} (plan only): would move {forward:+.3f} m, {math.degrees(turn):+.0f} deg', flush=True)
         session.record(name=label, executed=False, forward_m=forward, turn_rad=turn)
         return state, waist
     if turn:
         session.script_turn(label, turn, fetch['turn_speed_rad_s'])
+    elif side:
+        session.script_sidestep(label, side)
     else:
         session.script_walk(label, forward)
     node.scene_before = node.scene_snapshot()
@@ -209,27 +220,69 @@ def go_to_cloth(session, state, waist, pick, after_stage=None):
     return state, waist, corners
 
 
+def look_at_table(session, expected, ask_again):
+    """An estimate with a direction, or None. The first pictures may still be missing, so look a few times.
+    ask_again: then ask the operator, who must know that nothing will be corrected."""
+    while True:
+        for window in (1., 2., 3.):
+            seen = session.table_reader.latest(expected, window)
+            if seen['offer'] and seen.get('yaw_rad') is not None:
+                return seen
+        print(f'Table direction not measured ({seen["text"]}); look at RViz before going on.', flush=True)
+        if not ask_again:
+            return None
+        from g1_measured_spread import ask
+        text = ''
+        while text not in ('again', 'skip', 'stop'):
+            text = ask(session.node, "The table was not measured. 'again' looks again, 'skip' goes on WITHOUT correcting "
+                                     "direction and sideways offset, 'stop' ends:").strip().lower()
+        if text == 'stop':
+            raise RuntimeError('Stopped by the operator: table not measured')
+        if text == 'skip':
+            return None
+
+
+def align_to_table(session, state, waist, turn_label, side_label, ask_again=False):
+    """Measure the table with the head camera and correct the direction, then the sideways offset, looking
+    again after every movement. Without a usable picture nothing moves. Returns (state, waist, moved)."""
+    fetch, table = settings(session), session.cfg['measured_table']
+    moved = False
+    limit = 2 * fetch['max_corrections'] if session.table_reader else 0
+    for i in range(limit + 1 if limit else 0):
+        expected = table_pose(table)
+        seen = look_at_table(session, expected[0], ask_again)
+        if seen is None:
+            break
+        yaw, side = seen['yaw_rad'], seen.get('centre_y_m')
+        print(f'Table {math.degrees(yaw):+.1f} deg off square, its middle '
+              + ('not measured (both sides must be in view)' if side is None else side_text(side)), flush=True)
+        turn = abs(yaw) > fetch['turn_tolerance_rad']
+        if not turn and (side is None or abs(side) <= fetch['side_tolerance_m']):
+            if side is None:
+                print('Type "near y" at the next question if the table is not centred.', flush=True)
+            break
+        if i == limit:
+            print(f'Still off after {limit} corrections; not moving again. Look at RViz before going on.', flush=True)
+            break
+        if not turn and abs(side) > MAX_SIDE_M:
+            raise ValueError(f'The table is {side_text(side)}; re-position the robot (limit {MAX_SIDE_M:.2f} m)')
+        # What was seen is where the table is; the movement is checked from there.
+        place(session, (seen['near_m'], expected[1] if side is None else side, yaw))
+        if turn:
+            state, waist = move(session, state, waist, turn_label, turn=yaw)
+        else:
+            state, waist = move(session, state, waist, side_label, side=side)
+        moved = True
+    return state, waist, moved
+
+
 def return_to_table(session, state, waist):
     """Holding the cloth: back off from the stand, turn to the table and measure it."""
     fetch = session.cfg['sequence']['fetch']
     if abs(session.fetched_m) >= .01:
         state, waist = move(session, state, waist, 'WALK_FROM_CLOTH', forward=-session.fetched_m)
     state, waist = move(session, state, waist, 'TURN_TO_TABLE', turn=-fetch['turn_to_cloth_rad'])
-    table = session.cfg['measured_table']
-    facing = table_pose(table)
-    for i in range(fetch['max_corrections'] if session.table_reader else 0):
-        seen = session.table_reader.latest(facing[0])
-        yaw = seen.get('yaw_rad')
-        if not seen['offer'] or yaw is None:
-            print(f'Table direction not measured ({seen["text"]}); look at RViz before going on.', flush=True)
-            break
-        print(f'Table {math.degrees(yaw - facing[2]):+.1f} deg from the expected direction', flush=True)
-        if abs(yaw) <= fetch['turn_tolerance_rad']:
-            break
-        state, waist = move(session, state, waist, 'TURN_TO_TABLE_FIX', turn=yaw)
-        facing = (facing[0], facing[1], 0.)
-        place(session, facing)
+    state, waist, _ = align_to_table(session, state, waist, 'TURN_TO_TABLE_FIX', 'ALIGN_SIDE')
     session.node.stage = 'TABLE_MEASURE'
-    print('The sideways offset of the table is not measured; type "near y" if it is not centred.', flush=True)
     session.remeasure_table(state, required=True)
     return state, waist

@@ -29,6 +29,7 @@ LOWER_M = 0.01                # level surfaces this far below another are a sepa
 MIN_BLOCKS = 20
 BIN_M = 0.02
 Y_HALF_M = 0.20
+OFF_CENTRE_M = 0.08           # a table further to one side than this is searched around its own middle
 MIN_BIN_LENGTH_M = 0.03       # visible table needed in a bin to look for its edges
 OUTSIDE_PX = (3, 8)           # rows beyond the edge that decide real / occluded
 MIN_OUTSIDE_POINTS = 10
@@ -37,6 +38,11 @@ FAR_BELOW_M = 0.05
 VALID_RATIO = 0.6
 LINE_TOL_M = 0.02
 REFINE_M = 0.08
+# Side edges (sideways position of the table), see _centre
+MIN_SIDE_BINS = 4
+SIDE_MARGIN_M = 0.03          # slices this far from the near and far edge: their corners are rounded or noisy
+SIDE_BAND_M = (0.015, 0.06)   # beyond a side edge: must show something well below the table
+WIDTH_TOL_M = 0.05
 
 
 def estimate_table_edges(depth_m, K, T_pelvis_optical, table, stride=1, seed=0):
@@ -48,13 +54,15 @@ def estimate_table_edges(depth_m, K, T_pelvis_optical, table, stride=1, seed=0):
     stride: pixel thinning for the plane fit only; edges always use every pixel.
     Distances are None when they are not valid. near_from_far_m is where the near
     edge must be, given the far edge and the known table depth.
+    centre_y_m is the pelvis y of the near edge's midpoint, from both side edges; it needs
+    table_front_width_m and table_rear_width_m, and is None unless both sides are really seen.
     """
     depth = np.asarray(depth_m, dtype=float)
     K = np.asarray(K, dtype=float).reshape(3, 3)
     T = np.asarray(T_pelvis_optical, dtype=float).reshape(4, 4)
     out = {'near_m': None, 'near_valid': False, 'near_bins_ok': 0, 'near_bins_occluded': 0,
            'far_m': None, 'far_valid': False, 'far_bins_ok': 0, 'far_bins_occluded': 0,
-           'near_from_far_m': None, 'yaw_rad': None, 'plane_height_m': None,
+           'near_from_far_m': None, 'centre_y_m': None, 'yaw_rad': None, 'plane_height_m': None,
            'n_table_points': 0, 'reason': ''}
     ok = np.isfinite(depth) & (depth > 0)
     v, u = np.indices(depth.shape)
@@ -82,10 +90,15 @@ def estimate_table_edges(depth_m, K, T_pelvis_optical, table, stride=1, seed=0):
     reach = np.where(down, -cam_height / np.where(down, slope, -1.), 0.)
     px, py = cam[0] + reach * dirs[..., 0], cam[1] + reach * dirs[..., 1]
     height = cam_height + np.where(ok, depth, 0.) * slope
-    area = down & (px > cam[0] + .01) & (px < X_RANGE_M[1] + .5) & (np.abs(py) < Y_HALF_M)
+    area = down & (px > cam[0] + .01) & (px < X_RANGE_M[1] + .5)
 
     n_bins = int(round(2 * Y_HALF_M / BIN_M))
-    index = np.where(area, np.floor((py + Y_HALF_M) / BIN_M), -1).astype(int)
+    # Look for the near and far edge around the table's own middle, which may be to one side.
+    on_table = down & ok & level & (np.abs(height) < tol)
+    middle = float(np.median(py[on_table])) if on_table.any() else 0.
+    middle = middle if abs(middle) > OFF_CENTRE_M else 0.
+    area &= np.abs(py - middle) < Y_HALF_M
+    index = np.where(area, np.floor((py - middle + Y_HALF_M) / BIN_M), -1).astype(int)
     order = np.argsort(index[area], kind='stable')
     flat = [a[area][order] for a in (index, px, height, ok, v, level)]
     cuts = np.searchsorted(flat[0], np.arange(n_bins + 1))
@@ -93,7 +106,7 @@ def estimate_table_edges(depth_m, K, T_pelvis_optical, table, stride=1, seed=0):
     edges = {'near': [], 'far': []}
     for b in range(n_bins):
         x, h, valid, row, near_level = (a[cuts[b]:cuts[b + 1]] for a in flat[1:])
-        y = -Y_HALF_M + (b + .5) * BIN_M
+        y = middle - Y_HALF_M + (b + .5) * BIN_M
         span = _table_span(x, h, valid, near_level, tol)
         if span is None:
             continue
@@ -116,6 +129,9 @@ def estimate_table_edges(depth_m, K, T_pelvis_optical, table, stride=1, seed=0):
     if out['far_valid']:
         out['near_from_far_m'] = out['far_m'] - table['table_depth_m'] / math.cos(yaw['far'])
     out['yaw_rad'] = yaw['near'] if out['near_valid'] else yaw['far']
+    x0 = out['near_m'] if out['near_valid'] else out['near_from_far_m']
+    if x0 is not None and table.get('table_front_width_m') and table.get('table_rear_width_m'):
+        out['centre_y_m'] = _centre(x0, out['yaw_rad'], table, px, py, height, ok & down, level, tol)
     at = out['near_m'] if out['near_valid'] else (out['far_m'] if out['far_valid'] else 1.)
     out['plane_height_m'] = float((offset - normal[0] * at) / normal[2])
     out['reason'] = '; '.join(reasons)
@@ -344,3 +360,34 @@ def _fit_edge(edges, n_bins):
               'depth unclear': kinds.count('unknown'), 'table not visible': n_bins - len(kinds)}
     worst = max(counts, key=counts.get)
     return None, None, used, f'{worst} ({counts[worst]}/{n_bins} bins)'
+
+
+def _centre(x0, yaw, table, px, py, height, valid, level, tol):
+    """Pelvis y of the near edge's midpoint, or None. The table is cut into slices parallel to its near
+    edge; a slice counts only if both its ends are real edges and it has the known width there."""
+    c, s = math.cos(yaw), math.sin(yaw)
+    ahead, left = (px - x0) * c + py * s, -(px - x0) * s + py * c      # from where the near edge crosses y = 0
+    front, rear, length = (table[k] for k in ('table_front_width_m', 'table_rear_width_m', 'table_depth_m'))
+    first, last = SIDE_MARGIN_M, length - SIDE_MARGIN_M
+    use = valid & (ahead > first) & (ahead < last)
+    ahead, left, height, level = ahead[use], left[use], height[use], level[use]
+    index = np.floor((ahead - first) / BIN_M).astype(int)
+    order = np.argsort(index, kind='stable')
+    index, left, height, level = index[order], left[order], height[order], level[order]
+    n = int(math.ceil((last - first) / BIN_M))
+    cuts, middles = np.searchsorted(index, np.arange(n + 1)), []
+    for b in range(n):
+        v, h, near_level = (a[cuts[b]:cuts[b + 1]] for a in (left, height, level))
+        span = _table_span(v, h, np.ones(len(v), bool), near_level, tol)
+        if span is None:
+            continue
+        width = front + (rear - front) * (first + (b + .5) * BIN_M) / length
+        if abs(span[1] - span[0] - width) > WIDTH_TOL_M:
+            continue
+        beyond = [h[(v < span[0] - SIDE_BAND_M[0]) & (v > span[0] - SIDE_BAND_M[1])],
+                  h[(v > span[1] + SIDE_BAND_M[0]) & (v < span[1] + SIDE_BAND_M[1])]]
+        if all(len(q) >= MIN_OUTSIDE_POINTS and np.median(q) < -FAR_BELOW_M for q in beyond):
+            middles.append((span[0] + span[1]) / 2)
+    if len(middles) < MIN_SIDE_BINS:
+        return None
+    return float(np.median(middles)) * c

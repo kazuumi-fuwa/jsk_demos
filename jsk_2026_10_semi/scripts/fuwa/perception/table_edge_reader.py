@@ -50,6 +50,8 @@ def summarize(results, table):
         if abs(gap) > MAX_EDGE_DISAGREEMENT_M:
             out['warnings'].append(f'the two edges disagree by {gap * 100:+.1f} cm; check table_depth_m '
                                    f'({table["table_depth_m"]:.3f}) and that this is the spread table')
+    centre = summarize_edge([{'centre_y_m': None, **r} for r in results], 'centre_y_m')
+    out['centre_y_m'] = centre['median_m'] if centre['usable'] and centre['spread_m'] <= 2 * MAX_SPREAD_M else None
     # Yaw and height only from frames that measured an edge.
     seen = [r for r in results if r['near_valid'] or r['far_valid']]
     out['yaw_deg'] = float(np.degrees(np.median([r['yaw_rad'] for r in seen]))) if seen else None

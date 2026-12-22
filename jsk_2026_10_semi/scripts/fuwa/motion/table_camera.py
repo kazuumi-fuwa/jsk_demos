@@ -19,8 +19,12 @@ LOWER_TOLERANCE_M = 0.02
 DEPTH_SCALE = 0.001
 
 
+def side_text(y_m):
+    return f'{abs(y_m) * 100:.1f} cm to the {"left" if y_m >= 0 else "right"}'
+
+
 def choose(summary, table_y_m, expected_m):
-    """Summary of several frames -> {'near_m', 'offer', 'text'} for the operator.
+    """Summary of several frames -> {'near_m', 'offer', 'text', 'yaw_rad', 'centre_y_m'} for the operator.
 
     near_m is at the near-edge midpoint, like the tape measurement. offer: it may be used.
     """
@@ -29,9 +33,12 @@ def choose(summary, table_y_m, expected_m):
         why = ', '.join(summary['reasons']) or 'too few valid frames'
         return {'near_m': None, 'offer': False, 'text': f'no estimate ({why})'}
     # The edges are measured at pelvis y = 0; the entered distance is at the table's middle.
-    near -= table_y_m * math.tan(math.radians(summary['yaw_deg']))
+    centre = summary.get('centre_y_m')
+    near -= (table_y_m if centre is None else centre) * math.tan(math.radians(summary['yaw_deg']))
     part = summary['near'] if summary['source'] == 'near edge' else summary['near_from_far']
     text = f'near {near:.3f} m ({summary["source"]}, valid {part["valid"]}/{part["frames"]} frames)'
+    if centre is not None:
+        text += f', middle {side_text(centre)}'
     problem = None
     if abs(near - expected_m) > EXPECTED_TOLERANCE_M:
         problem = f'{near - expected_m:+.3f} m from the expected distance; another surface, or a bad walk?'
@@ -42,7 +49,7 @@ def choose(summary, table_y_m, expected_m):
     if problem:
         text += f' - NOT usable: {problem}'
     return {'near_m': round(near, 4), 'offer': problem is None, 'text': text,
-            'yaw_rad': math.radians(summary['yaw_deg'])}
+            'yaw_rad': math.radians(summary['yaw_deg']), 'centre_y_m': centre}
 
 
 class TableEdgeReader:
@@ -78,13 +85,15 @@ class TableEdgeReader:
         frames, errors = self.source.frames(fresh, MAX_FRAMES, DEPTH_SCALE)
         if not frames:
             raise RuntimeError(next(iter(errors), 'no usable image'))
-        table = {k: self.table[k] for k in ('table_depth_m', 'table_height_m', 'pelvis_height_m')}
+        table = {k: self.table[k] for k in ('table_depth_m', 'table_height_m', 'pelvis_height_m',
+                                            'table_front_width_m', 'table_rear_width_m')}
         return choose(summarize(estimate_frames(frames, table), table), self.table['table_center_y_m'], expected_m)
 
 
 def make_table_reader(node, cfg, execute):
-    """Reader for an executed hardware (or simulated --fetch) sequence, else None."""
-    simulated = execute == 'simulation' and (cfg.get('sequence') or {}).get('fetch')  # simulation/mock_world.py
+    """Reader for an executed hardware (or simulated --fetch or --handover) sequence, else None."""
+    seq = cfg.get('sequence') or {}
+    simulated = execute == 'simulation' and (seq.get('fetch') or seq.get('align'))  # simulation/mock_world.py
     if not (execute == 'hardware' or simulated) or not cfg.get('sequence') or cfg.get('no_spread_table'):
         return None
     try:

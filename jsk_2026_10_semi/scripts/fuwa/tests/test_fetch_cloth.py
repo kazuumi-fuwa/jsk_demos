@@ -4,6 +4,7 @@ import math
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 import yaml
@@ -75,6 +76,68 @@ class GeometryTests(unittest.TestCase):
                 turn_plan(*bad)
 
 
+class AlignTests(unittest.TestCase):
+    """align_to_table with a pretend robot that turns and steps imperfectly."""
+
+    def align(self, pose, scale=1., reader=True, blind=False, side=True, answers=None):
+        world, commands, looks = {'pose': pose}, [], []
+
+        class Reader:
+            def latest(self, expected, window=1.):
+                looks.append(window)
+                x, y, yaw = world['pose']
+                if len(looks) <= blind:
+                    return {'near_m': None, 'offer': False, 'text': 'no estimate'}
+                return {'near_m': x, 'offer': True, 'text': '', 'yaw_rad': yaw, 'centre_y_m': y if side else None}
+
+        def move(session, state, waist, label, forward=0., turn=0., side=0.):
+            commands.append((label, turn or side))
+            predicted = fetch.after_motion(fetch.table_pose(session.cfg['measured_table']), 0., turn, side)
+            world['pose'] = fetch.after_motion(world['pose'], 0., turn * scale, side * scale)
+            place(session, predicted)
+            return state, waist
+
+        def place(session, pose):
+            t = session.cfg['measured_table']
+            t['near_edge_distance_m'], t['table_center_y_m'], t['yaw_rad'] = pose
+        table = {**TABLE, 'near_edge_distance_m': .96, 'table_center_y_m': 0., 'yaw_rad': 0.}
+        session = Namespace(cfg={'measured_table': table, 'sequence': {'align': CFG}},
+                            table_reader=Reader() if reader else None, node=None)
+        with (patch.object(fetch, 'move', move), patch.object(fetch, 'place', place),
+              patch('g1_measured_spread.ask', lambda node, prompt: answers.pop(0))):
+            moved = fetch.align_to_table(session, 's', 'w', 'ALIGN_TURN', 'ALIGN_SIDE', answers is not None)[2]
+        return world['pose'], commands, moved
+
+    def test_direction_first_then_sideways_until_both_fit(self):
+        for start in ((.96, .12, .17), (1.0, -.15, -.14), (.90, 0., .2), (.96, .3, 0.)):
+            for scale in (.8, 1., 1.2):
+                (x, y, yaw), commands, moved = self.align(start, scale)
+                self.assertTrue(moved)
+                self.assertLessEqual(abs(y), CFG['side_tolerance_m'] + 1e-9, (start, scale))
+                self.assertLessEqual(abs(yaw), CFG['turn_tolerance_rad'] + 1e-9)
+        self.assertEqual(self.align((.96, .12, .17))[1][0][0], 'ALIGN_TURN')
+        self.assertEqual(self.align((.96, .12, 0.))[1], [('ALIGN_SIDE', .12)])     # table left: step left
+
+    def test_stays_still_when_square_or_when_nothing_is_seen(self):
+        for kw in ({}, {'blind': 99}, {'reader': False}):
+            pose = (.96, .01, .02) if not kw else (.96, .2, .2)
+            self.assertEqual(self.align(pose, **kw)[1:], ([], False))
+        self.assertEqual(self.align((.96, .2, .0), side=False)[1:], ([], False))   # sides hidden: no guessing
+
+    def test_missing_pictures_are_waited_for_then_the_operator_decides(self):
+        start = (.96, .12, .0)
+        self.assertEqual(len(self.align(start, blind=2)[1]), 1)                               # no question needed
+        self.assertEqual(len(self.align(start, blind=4, answers=['', 'again'])[1]), 1)        # Enter is no answer
+        self.assertEqual(self.align(start, blind=99, answers=['skip'])[1], [])
+        with self.assertRaises(RuntimeError):
+            self.align(start, blind=99, answers=['stop'])
+
+    def test_far_off_is_refused_and_a_robot_that_does_not_move_is_not_pushed_forever(self):
+        with self.assertRaises(ValueError):
+            self.align((.96, .5, 0.))
+        self.assertEqual(len(self.align((.96, .2, 0.), scale=0.)[1]), 2 * CFG['max_corrections'])
+
+
 class ArgumentTests(unittest.TestCase):
     def test_fetch_picks_the_cloth_itself(self):
         base = dict(near_m=.96, mode='hardware', execute=True, return_from=None, pick_from='live', approach=True,
@@ -87,7 +150,7 @@ class ArgumentTests(unittest.TestCase):
 class WordTests(unittest.TestCase):
     def test_each_kind_of_step_has_its_own_word(self):
         for phrase, word in (('EXECUTE HARDWARE LIFT 1/1', 'go'), ('WALK DRAW 0.280 m', 'walk'),
-                             ('TURN TURN_TO_CLOTH -90 deg', 'turn'), ('SAFE POSE', 'safe'), ('HANDS OPEN', 'open')):
+                             ('TURN TURN_TO_CLOTH -90 deg', 'turn'), ('SIDESTEP ALIGN_SIDE left 0.080 m', 'side'), ('SAFE POSE', 'safe'), ('HANDS OPEN', 'open')):
             self.assertEqual(words.short(phrase), word)
             for text in (word, word.upper() + '\n', phrase):
                 self.assertTrue(words.accepted(text, phrase))

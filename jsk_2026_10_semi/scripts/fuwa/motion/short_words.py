@@ -3,7 +3,7 @@
 Pure helpers, no ROS. A phrase without a short word (e.g. 'DESCEND UNCHECKED', 'SAFE POSE
 UNCHECKED') skips a check and must be typed in full.
 """
-_PREFIX = {'EXECUTE ': 'go', 'WALK ': 'walk', 'TURN ': 'turn'}
+_PREFIX = {'EXECUTE ': 'go', 'WALK ': 'walk', 'TURN ': 'turn', 'SIDESTEP ': 'side'}
 _EXACT = {
     'UPDATE HARDWARE SCENE': 'ok', 'SWEEP HARDWARE SCENE': 'ok',
     'GRASP CLOTH': 'grasp', 'CLOTH GRASPED': 'held', 'CLOTH ATTACHED': 'held',
@@ -22,6 +22,7 @@ STAGES = {
     'GRASP': '布をつかむ', 'HANDOVER': '布を手に受け取る', 'RELEASE': '布から手を離す',
     'LIFT': '布を持って歩く姿勢にする', 'WALK_FROM_CLOTH': '布の台から後ろへ下がる',
     'TURN_TO_TABLE': '左へ回って机を向く', 'TURN_TO_TABLE_FIX': '机に正対するよう向きを直す',
+    'ALIGN_TURN': '机に正対するよう向きを直す', 'ALIGN_SIDE': '机の真ん中に来るよう横に歩く',
     'PREPARE': '布を受け取る姿勢にする', 'APPROACH': '机へ歩く', 'LOWER': '布の先を机に下ろす',
     'DRAW': '机の際まで歩いて布を引き込む', 'SPREAD': '腕を前へ出して布を広げる',
     'RAISE': '手を真上に上げる', 'WALK_BACK': '机から後ろへ下がる', 'SAFE POSE': '安全姿勢に戻す',

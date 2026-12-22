@@ -81,7 +81,14 @@ class BaseWalker:
         self._drive(0., wz, seconds, require_subscriber, settle_s)
         return wz, seconds
 
-    def _drive(self, vx, wz, seconds, require_subscriber, settle_s):
+    def sidestep(self, distance_m, speed_m_s, max_speed_m_s=WALK_SPEED_MAX, require_subscriber=True,
+                 settle_s=1.0):
+        """Command a step sideways (positive = left), facing the same way; returns the commanded (vy, seconds)."""
+        vy, seconds = walk_plan(distance_m, speed_m_s, max_speed_m_s)
+        self._drive(0., 0., seconds, require_subscriber, settle_s, vy)
+        return vy, seconds
+
+    def _drive(self, vx, wz, seconds, require_subscriber, settle_s, vy=0.):
         import rclpy
         # A new publisher is not connected at once, and commands sent before that are lost: the first
         # walk or turn would fall short.
@@ -92,8 +99,8 @@ class BaseWalker:
         if require_subscriber and self.subscribers() == 0:
             raise RuntimeError(f'No subscriber on {self.topic}; is GEAR Sonic running and enabled?')
         msg = self.Twist()
-        msg.linear.x, msg.angular.z = vx, wz
-        print(f'WALK {self.topic}: vx {vx:+.3f} m/s, wz {wz:+.3f} rad/s for {seconds:.2f} s (Ctrl+C stops)', flush=True)
+        msg.linear.x, msg.linear.y, msg.angular.z = vx, vy, wz
+        print(f'WALK {self.topic}: vx {vx:+.3f} m/s, vy {vy:+.3f} m/s, wz {wz:+.3f} rad/s for {seconds:.2f} s (Ctrl+C stops)', flush=True)
         # rclpy's SIGINT handler shuts the context down, after which no stop could be
         # published. While walking, Ctrl+C only sets a flag; zero velocity is sent first.
         interrupted = []

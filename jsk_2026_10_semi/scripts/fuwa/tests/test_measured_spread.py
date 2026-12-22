@@ -278,10 +278,25 @@ class SequenceHelperTests(unittest.TestCase):
     def setUp(self):
         self.opt = yaml.safe_load((ROOT/'config/spread_walk.yaml').read_text())
 
+    def test_hands_reach_every_spread_target_with_the_table_a_little_off(self):
+        # What the align step may leave: 3 cm to one side and 3 deg, where DRAW aims to stop.
+        import math
+        from g1_measured_spread import load_walk, planned_near, set_table_pose, stationary_target, walk_solver
+        from g1_spread_cloth import ARMS
+        if not Path('~/g1_hardware_data/hardware_snapshot/g1.urdf').expanduser().is_file():
+            self.skipTest('robot URDF not on this PC')
+        cfg, opt, _ = load_walk('config/spread_measured.yaml', None, .96, 0., 0., None, None)
+        nominal, solve = planned_near(opt, 'DRAW'), walk_solver(cfg, opt)
+        for y, yaw in ((-.03, 3.), (.03, -3.)):
+            set_table_pose(cfg, nominal, y, math.radians(yaw))
+            seed = {k: 0. for k in ARMS}
+            for name in ('SPREAD_1', 'SPREAD_2', 'SPREAD_3', 'SPREAD'):
+                seed, _ = solve(seed, stationary_target(opt, name, nominal))      # raises when out of reach
+
     def test_planned_near_is_absolute(self):
         from g1_measured_spread import planned_near
         self.assertAlmostEqual(planned_near(self.opt, 'APPROACH'), .39)
-        self.assertAlmostEqual(planned_near(self.opt, 'DRAW'), .11)
+        self.assertAlmostEqual(planned_near(self.opt, 'DRAW'), .10)
         with self.assertRaises(ValueError):
             planned_near(self.opt, 'LOWER')
 
