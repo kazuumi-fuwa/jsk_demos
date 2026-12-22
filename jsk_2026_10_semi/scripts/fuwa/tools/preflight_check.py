@@ -11,7 +11,8 @@ right before each phase, in the same environment as the run itself:
   python3 tools/preflight_check.py --mode hardware --phase safe
   python3 tools/preflight_check.py --mode hardware --phase pick --offline   # configs only, no ROS
 
-Checks (by phase): configs and URDF; ROS environment; /joint_states (single
+Checks everything in every phase (what the phase does not need gives WARN instead of FAIL; safe checks
+less): configs and URDF; ROS environment; /joint_states (single
 publisher, fresh, all joints, clock offset); MoveIt actions/services and the
 registered controller; current state collision-free; required collision
 objects; hand controllers; /cmd_vel subscriber (GEAR Sonic); camera topics,
@@ -182,12 +183,16 @@ class Report:
         self.results.append({'group': group, 'check': name, 'status': status, 'detail': detail})
         print(f'[{status}] {group:11s} {name:34s} {detail}', flush=True)
 
+    optional = False    # set while checking what this phase does not need: FAIL becomes WARN
+
     def run(self, group, name, fn):
         """fn() -> (status, detail); any exception is a FAIL with its message."""
         try:
             status, detail = fn()
         except Exception as exc:  # report, never crash the whole preflight
             status, detail = FAIL, f'{type(exc).__name__}: {exc}'
+        if self.optional and status == FAIL:
+            status, detail = WARN, f'{detail} (this phase can go on without it)'
         self.add(group, name, status, detail)
 
 
@@ -349,14 +354,16 @@ def ros_checks(report, args, phase, spec, walk):
             hand = ActionClient(node, FollowJointTrajectory, name)
             report.run('control', name.split('/')[1], lambda h=hand, n=name: (PASS, n)
                        if h.wait_for_server(timeout_sec=3.) else (FAIL if hands_needed else WARN, f'{n} unavailable'))
-        if need['walk']:
+        if phase != 'safe':
+            report.optional = not need['walk']
             topic = walk.get('base_walk', {}).get('topic', '/cmd_vel')
             report.run('control', f'{topic} subscriber (GEAR Sonic)', lambda: (
                 (PASS, f'{node.count_subscribers(topic)} subscriber(s)') if node.count_subscribers(topic)
                 else (FAIL if hardware else WARN, 'no subscriber: enable GEAR Sonic control first')))
 
         # -- perception
-        if need['perception']:
+        if phase != 'safe':      # every phase looks at everything; what it does not need only warns
+            report.optional = not need['perception']
             from sensor_msgs.msg import CameraInfo, CompressedImage
             from geometry_msgs.msg import PolygonStamped
             for key, kind in (('color', CompressedImage), ('depth', CompressedImage),
@@ -389,16 +396,17 @@ def ros_checks(report, args, phase, spec, walk):
                     return FAIL, f'no TF pelvis <- {info.header.frame_id}'
                 report.run('camera', 'TF camera -> pelvis', tf)
             corners = wait_for('corners', 5.)
-            if phase == 'fetch' and not corners:
+            if phase in ('fetch', 'spread') and not corners:
                 report.run('perception', '/cloth/corners_3d', lambda: unseen_cloth_result(
                     node.count_publishers('/cloth/corners_3d')))
             else:
                 report.run('perception', '/cloth/corners_3d fresh', lambda: age_result(
                     age(corners.header.stamp) if corners else None, 1.0, 'corners (perception nodes running?)'))
-            if corners and phase != 'fetch':      # may be anything blue on the way; the run checks it at the stand
+            if corners and phase not in ('fetch', 'spread'):      # may be anything blue on the way; the run checks it at the stand
                 report.run('perception', 'corners -> grasp points', lambda: corners_result(
                     [(q.x, q.y, q.z) for q in corners.polygon.points], corners.header.frame_id, spec, walk))
     finally:
+        report.optional = False
         node.destroy_node()
         rclpy.try_shutdown()
 
@@ -406,7 +414,8 @@ def ros_checks(report, args, phase, spec, walk):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--mode', choices=['simulation', 'hardware'], required=True)
-    p.add_argument('--phase', choices=PHASES, required=True)
+    p.add_argument('--phase', choices=PHASES, default='fetch',
+                   help='Everything is checked each time; the phase only decides what is a FAIL and what a WARN')
     p.add_argument('--grasp-mode', choices=['hands', 'attached'])
     p.add_argument('--config', default='config/spread_measured.yaml')
     p.add_argument('--walk', default='config/spread_walk.yaml')

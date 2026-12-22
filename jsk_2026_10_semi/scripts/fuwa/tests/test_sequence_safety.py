@@ -138,6 +138,16 @@ def test_no_terminal_means_hold(tmp_path):
 
 
 # ------------------------------------------------------------ preflight decisions
+def test_preflight_what_a_phase_does_not_need_only_warns():
+    report = pf.Report()
+    report.run('camera', 'needed', lambda: (pf.FAIL, 'x'))
+    report.optional = True
+    report.run('camera', 'missing', lambda: (pf.FAIL, 'x'))
+    report.run('camera', 'broken', lambda: 1 / 0)
+    report.run('camera', 'there', lambda: (pf.PASS, 'x'))
+    assert [r['status'] for r in report.results] == [pf.FAIL, pf.WARN, pf.WARN, pf.PASS]
+
+
 def test_preflight_phase_needs():
     assert pf.needs('pick')['perception'] and not pf.needs('pick')['walk']
     assert pf.needs('spread')['walk'] and not pf.needs('spread')['perception']

@@ -171,10 +171,8 @@ bringup と MoveIt（下の 1）は先に起動しておく。画面のある端
 ## 2. 事前チェック（毎回、各フェーズの直前に）
 
 ```bash
-python3 tools/preflight_check.py --mode hardware --phase pick     # A（attached なら --grasp-mode attached）
-python3 tools/preflight_check.py --mode hardware --phase spread   # B
-python3 tools/preflight_check.py --mode hardware --phase full     # C
-python3 tools/preflight_check.py --mode hardware --phase fetch    # C の --fetch（開始時に布が見えないのは警告だけ）
+python3 tools/preflight_check.py --mode hardware                  # いつもこれ（関節・MoveIt・制御・カメラ・認識を全部見る）
+python3 tools/preflight_check.py --mode hardware --phase spread   # 後半だけのとき。見る項目は同じで、カメラ・布の認識・ハンドは無くても警告
 python3 tools/preflight_check.py --mode hardware --phase safe     # 安全姿勢だけ使うとき
 ```
 
