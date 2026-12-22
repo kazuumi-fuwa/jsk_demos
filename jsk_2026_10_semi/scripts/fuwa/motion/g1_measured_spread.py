@@ -919,7 +919,20 @@ def run_sequence(cfg, node, state, waist, opt, execute):
     if not execute:
         # Plan-only runs leave the robot where it is; put the table back too.
         session.set_table(*initial_table)
+        show_whole_plan(session)
     print(finished, flush=True)
+
+
+def show_whole_plan(session):
+    """RViz drops the path when this program ends, long before it has played it: wait for the operator."""
+    if not session.reviewed or not sys.stdin.isatty():
+        return
+    while True:
+        session.node.publish('WHOLE PLAN', session.reviewed)
+        text = ask(session.node, f'RViz now plays all {len(session.reviewed)} arm steps in a row (walks and the safe pose '
+                                 'are not shown). Nothing moves. r = play again, Enter = end:')
+        if text.lower() != 'r':
+            return
 
 
 PICK_STOP_MESSAGES = {
