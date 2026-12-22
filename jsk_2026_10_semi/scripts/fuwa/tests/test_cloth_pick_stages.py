@@ -295,3 +295,22 @@ def test_approach_refuses_too_far(monkeypatch):
     patch_scene(monkeypatch, lambda s, p, src, label='': shifted(s.start, s.robot_x))
     with pytest.raises(ValueError, match='in total'):
         approach_cloth(session, STATE, PICK)
+
+
+def test_handover_closes_opens_again_and_releases(monkeypatch):
+    import cloth_pick_stages as c
+    import g1_measured_spread as m
+    moves, answers = [], iter(['again', 'held'])
+    monkeypatch.setattr(c, 'set_hands', lambda s, positions, d: moves.append('open' if not any(positions) else 'close'))
+    monkeypatch.setattr(m, 'ask', lambda node, prompt: next(answers))
+    from types import SimpleNamespace as NS
+    asked = []
+    session = NS(node=NS(confirm=lambda p: asked.append(p) or True), execute='hardware', holding=False,
+                 cfg={'sequence': {'grasp_mode': 'hands'}}, fresh=lambda: ('state', {}), record=lambda **k: None)
+    pick = {'hands': {'positions': [1.] * 6, 'duration_s': 2.}}
+    c.open_empty_hands(session, None, None)
+    c.grasp_cloth(session, None, None, pick, label='HANDOVER')
+    assert moves == ['open', 'close', 'open', 'close'] and session.holding is True
+    c.release_cloth(session)
+    assert moves[-1] == 'open' and session.holding is False
+    assert asked == ['OPEN BOTH HANDS', 'GRASP CLOTH', 'GRASP CLOTH', 'OPEN BOTH HANDS']

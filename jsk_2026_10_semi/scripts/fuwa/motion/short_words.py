@@ -20,6 +20,7 @@ STAGES = {
     'PICK_PULL': '握ったまま台の下から手前へ引く',
     'PICK_DESCEND': '両手を布まで下ろす', 'PICK_LIFT': '布を持ち上げる',
     'GRASP': '布をつかむ', 'HANDOVER': '布を手に受け取る', 'RELEASE': '布から手を離す',
+    'OPEN_HANDS': '両手を開く',
     'LIFT': '布を持って歩く姿勢にする', 'WALK_FROM_CLOTH': '布の台から後ろへ下がる',
     'TURN_TO_TABLE': '左へ回って机を向く', 'TURN_TO_TABLE_FIX': '机に正対するよう向きを直す',
     'ALIGN_TURN': '机に正対するよう向きを直す', 'ALIGN_SIDE': '机の真ん中に来るよう横に歩く',

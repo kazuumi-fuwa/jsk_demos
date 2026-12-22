@@ -273,6 +273,8 @@ def ask(node, prompt, menu=False):
     import rclpy
     if not sys.stdin.isatty():
         raise RuntimeError('Operator input requires an interactive terminal')
+    if not menu and typed_safe():
+        raise SafeRequested()
     discard_typeahead()
     print(prompt, flush=True)
     intent = getattr(node, 'intent', None)
@@ -902,7 +904,13 @@ def run_retreat(session, state, waist):
     step = r['walk_back']
     back = finite_number(step.get('back_to_m'), 'return.walk_back.back_to_m', True)
     window = stop_window(step)
-    if session.execute and not cfg.get('sequence', {}).get('no_cloth'):
+    seq = cfg.get('sequence', {})
+    if session.execute and seq.get('handover') and seq.get('grasp_mode') == 'hands' and not seq.get('no_cloth'):
+        from cloth_pick_stages import release_cloth
+        node.stage = 'RELEASE'
+        release_cloth(session)       # open -> both hands open here
+        state, waist = session.fresh()
+    elif session.execute and not seq.get('no_cloth'):
         if cfg.get('sequence', {}).get('grasp_mode') == 'attached':
             print('=== RELEASE: detach the cloth from both hands. '
                   'The cloth must lie free on the table. ===', flush=True)
@@ -1054,6 +1062,9 @@ def sequence_steps(session, state, waist, opt, seq, remember):
                                               ask_again=True)
         session.node.stage = 'TABLE_MEASURE'
         session.remeasure_table(state, required=moved)
+    if seq.get('handover') and seq.get('grasp_mode') == 'hands' and not seq.get('no_cloth'):
+        from cloth_pick_stages import open_empty_hands
+        state, waist = open_empty_hands(session, state, waist)
     for step in opt['sequence']:
         if 'advance_m' in step:
             state, waist = session.walk(step, state, waist, seq.get('nominal_walk', False))

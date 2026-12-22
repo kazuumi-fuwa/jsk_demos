@@ -309,6 +309,38 @@ def release_cloth(session, duration_s=2.0):
     session.record(name='RELEASE', mode=grasp_mode(session))
 
 
+def open_empty_hands(session, state, waist, duration_s=2.0):
+    """Before the arms go up for the handover: the safe pose left the hands closed."""
+    if not session.execute:
+        print('OPEN_HANDS (plan only): both hands would open', flush=True)
+        return state, waist
+    session.node.stage = 'OPEN_HANDS'
+    print('=== OPEN_HANDS: both hands will open. Keep fingers clear. ===', flush=True)
+    if not session.node.confirm('OPEN BOTH HANDS'):
+        raise RuntimeError('Hand opening cancelled')
+    set_hands(session, OPEN_POSITIONS, duration_s)
+    session.record(name='OPEN_HANDS', executed=True)
+    return session.fresh()       # the finger joints changed
+
+
+def close_on_handed_cloth(session, pick, label):
+    """Close on the cloth the operator holds into the hands; again opens them for another try."""
+    from g1_measured_spread import ask
+    while True:
+        print(f'=== {label}: 布の角を両手のひらに当ててください。grasp で両手が閉じます。指を挟まないように。 ===', flush=True)
+        if not session.node.confirm('GRASP CLOTH'):
+            raise RuntimeError('Grasp cancelled')
+        session.holding = True  # fingers may be closed even if a later step fails
+        set_hands(session, pick['hands']['positions'], pick['hands']['duration_s'])
+        text = ask(session.node, '布を軽く引いて確かめてください。held = 持てた、again = 手を開いてやり直す:').lower()
+        if text == 'held':
+            return
+        if text != 'again':
+            raise RuntimeError('Grasp not confirmed by the operator')
+        set_hands(session, OPEN_POSITIONS, pick['hands']['duration_s'])
+        session.holding = False
+
+
 def grasp_cloth(session, state, waist, pick, label='GRASP'):
     """Close both hands (grasp_mode hands) or let the operator attach the cloth."""
     node, mode = session.node, grasp_mode(session)
@@ -324,6 +356,8 @@ def grasp_cloth(session, state, waist, pick, label='GRASP'):
               'arms; nothing moves until you confirm. ===', flush=True)
         if not node.confirm('CLOTH ATTACHED'):
             raise RuntimeError('Cloth attachment not confirmed; stopped before lifting')
+    elif label == 'HANDOVER':
+        close_on_handed_cloth(session, pick, label)
     else:
         print(f'=== {label}: both hands close on the cloth. Check that the pads are at the corners '
               'and nothing else is between the fingers. ===', flush=True)

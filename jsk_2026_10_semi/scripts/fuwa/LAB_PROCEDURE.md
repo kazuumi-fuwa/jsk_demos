@@ -62,6 +62,12 @@
 
 腕を前へ出したまま待つと肩のモーターが熱くなる（2026-12-22）。`go` は間を空けずに打ち、熱いと言われたら `safe`（6 章）。
 
+**手で布を握る（`--grasp-mode hands`）**：テープの代わりに両手の開閉で布を持つ。`attached` を `hands` に変えるだけで、増えるのは次の所。
+
+1. 最初に `open` → 腕を上げる前に両手が開く。
+2. 腕が上がったら、布の角を手のひらに当てて `grasp` → 両手が閉じる。軽く引いて、持てていれば `held`、だめなら `again`（開いてやり直す）。
+3. 広げた後の `open` → 両手が開いて布が離れる。手に引っかかっていないか見てから `go`。
+
 画面と事前チェックは `PART=close tools/robot_screens.bash`、シミュレーションは `PART=close tools/sim_debug.bash`。立つ距離は `config/spread_walk.yaml` の `close.near_m`。
 
 ### 行く前に確かめる
