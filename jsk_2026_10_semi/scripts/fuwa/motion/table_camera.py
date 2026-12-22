@@ -134,13 +134,20 @@ def rest_distance(at_checkpoint, checkpoint_m, nominal):
 def measure_start(table, topic_timeout_s=10.):
     """--near-m camera: one estimate before the sequence starts, on its own short-lived node."""
     import rclpy
+    from rclpy.qos import qos_profile_sensor_data
     from rclpy.signals import SignalHandlerOptions
+    from sensor_msgs.msg import JointState
+    from robot_clock import clock_of, observe
     rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
     node = rclpy.create_node('g1_spread_table_camera')
     try:
         reader = TableEdgeReader(node, table)
+        # This node has no other use for the joints: they tell how far the robot's clock is off.
+        node.create_subscription(JointState, '/joint_states', lambda m: observe(
+            node, m.header.stamp.sec * 10**9 + m.header.stamp.nanosec), qos_profile_sensor_data)
         end = time.monotonic() + topic_timeout_s
-        while time.monotonic() < end and not (reader.source.messages and reader.source.info is not None):
+        while time.monotonic() < end and not (reader.source.messages and reader.source.info is not None
+                                                and clock_of(node).ahead_ns is not None):
             rclpy.spin_once(node, timeout_sec=.1)
         return reader.latest(table['initial_near_m'], 2.)
     finally:
