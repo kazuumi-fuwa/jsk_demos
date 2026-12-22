@@ -162,14 +162,14 @@ def test_close_flow_has_no_long_walk_and_ends_at_the_same_place():
             close_flow(walk, bad)
 
 
-def test_no_cloth_accepts_the_robots_hand_error_but_not_more(monkeypatch):
-    """4.8 cm (measured on the robot) passes with --no-cloth only; the wrist direction limit stays."""
+def test_close_accepts_the_robots_hand_error_but_not_more(monkeypatch):
+    """4.8 cm (measured on the robot) passes with --close only; the wrist direction limit stays."""
     from types import SimpleNamespace as NS
     import g1_measured_spread as m
     from g1_spread_cloth import ARMS, PELVIS, WAIST
     walk = yaml.safe_load((ROOT / 'config/spread_walk.yaml').read_text())
     normal = m.execution_check(walk)
-    trial = m.no_cloth_check(normal, walk)
+    trial = m.loose_check(normal, walk)
     assert normal['position_tolerance_m'] == .02
     assert trial['settle_timeout_s'] == normal['settle_timeout_s']
     names = [*ARMS, *WAIST, PELVIS]
@@ -179,6 +179,7 @@ def test_no_cloth_accepts_the_robots_hand_error_but_not_more(monkeypatch):
         q = [math.sin(angle / 2), 0., 0., math.cos(angle / 2)]
         session = m.WalkSession.__new__(m.WalkSession)
         session.cfg = {'planning': {'pelvis_height': {'tolerance': .01}, 'position_tolerance': .01}}
+        session.loose = session.no_cloth = False
         session.check, session.execute = {**check, 'settle_timeout_s': 0.}, 'hardware'
         session.node = NS(fk=lambda *_: ({'left': [off, 0., 0.]}, {'left': q}))
         session.fresh = lambda: (state, {})
@@ -190,7 +191,7 @@ def test_no_cloth_accepts_the_robots_hand_error_but_not_more(monkeypatch):
             settle(check, off, angle)
     for bad in (.01, .2):
         with pytest.raises(ValueError):
-            m.no_cloth_check(normal, {'close': {**walk['close'], 'no_cloth_tolerance_m': bad}})
+            m.loose_check(normal, {'close': {**walk['close'], 'loose_tolerance_m': bad}})
 
 
 def test_spread_is_good_enough_after_most_of_the_way():

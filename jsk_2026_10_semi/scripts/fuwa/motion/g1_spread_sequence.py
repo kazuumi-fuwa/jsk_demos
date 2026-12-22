@@ -110,8 +110,8 @@ def argument_errors(args, walk_opt):
                       'or --near-m camera)')
     if getattr(args, 'no_walk', False) and not getattr(args, 'close', False):
         errors.append('--no-walk is for --close')
-    if getattr(args, 'no_cloth', False) and not getattr(args, 'no_walk', False):
-        errors.append('--no-cloth is for --close --no-walk')
+    if getattr(args, 'no_cloth', False) and not getattr(args, 'close', False):
+        errors.append('--no-cloth is for --close')
     if args.handover and (args.pick_from or args.return_from):
         errors.append('--handover is for the spread phase alone (no --pick-from/--return-from)')
     if args.pick_from not in (None, 'live') and not Path(args.pick_from).is_file():
@@ -191,9 +191,8 @@ def main():
                    help='With --close: never walk (no /cmd_vel); arms only, e.g. while the robot hangs. The cloth then '
                         'reaches only the near part of the table')
     p.add_argument('--no-cloth', action='store_true',
-                   help='With --close --no-walk: trial without cloth and without a table. Accepts hands up to '
-                        'close.no_cloth_tolerance_m off and skips the cloth checks (spacing, straight path); '
-                        'collision checks and confirmations stay')
+                   help='With --close: trial without cloth and without a table. Does not ask about the cloth and does '
+                        'not check the distance between the hands')
     p.add_argument('--return-from', type=Path, metavar='LOG_DIR',
                    help='Only retrace the stage endpoints recorded in LOG_DIR/history.json back to its start pose')
     args = p.parse_args()
@@ -283,16 +282,19 @@ def main():
                        'return_from': str(history) if history else None, 'walk': args.walk_mode,
                        'pick': pick, 'fetch': fetch, 'pick_config': pick_config, 'handover': args.handover,
                        'grasp_mode': args.grasp_mode, 'align': align, 'camera': not args.close, 'no_walk': args.no_walk,
-                       'no_cloth': args.no_cloth,
+                       'no_cloth': args.no_cloth, 'loose': args.close,
                        # Pick and handover start empty-handed; a plain spread phase may hold the cloth.
                        'holding_at_start': False if (pick or args.handover) else None}
     what = ('RETURN ONLY' if history else f'PICK until {stop_after}' if stop_after else
             'FETCH + SEQUENCE' if fetch else 'PICK + SEQUENCE' if pick else 'SPREAD from close to the table' if args.close else 'SPREAD with HANDOVER' if args.handover else 'SEQUENCE')
     print(f"{(execute or 'PLAN ONLY').upper()} / {what} / "
           f"scene {args.mode} / near {near:.3f} m / walk {'NONE' if args.no_walk else args.walk_mode} / log {log_dir}", flush=True)
+    if args.close:
+        limits = opt['close']
+        print(f"Hands may end up to {limits['loose_tolerance_m']:.2f} m off; SPREAD is one motion and passes after "
+              f"{limits['loose_reach_ratio']:.0%} of the way forward.", flush=True)
     if args.no_cloth:
-        print(f"NO CLOTH trial: hands may end up to {opt['close']['no_cloth_tolerance_m']:.2f} m off; cloth spacing and "
-              'straight path are NOT checked. Keep the real table and cloth away.', flush=True)
+        print('NO CLOTH trial: the distance between the hands is NOT checked. Keep the real table and cloth away.', flush=True)
     run_ros(cfg, {}, walk_stage=(opt, 'SEQUENCE'), execute=execute, controllers=controllers)
 
 

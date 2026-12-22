@@ -73,10 +73,11 @@ close:
   near_m: 0.39                 # pelvis to the near edge where the robot is placed
   near_tolerance_m: 0.03
   arms_behind_edge_m: 0.01
-  # --no-cloth only. On the robot the hands ended 1-6 cm off, more the further they reach (2026-12-22).
-  no_cloth_tolerance_m: 0.10       # hand position after each motion
-  no_cloth_orientation_rad: 0.25   # wrist direction
-  no_cloth_reach_ratio: 0.7        # SPREAD: this part of the way forward is enough
+  # On the robot the hands ended 1-6 cm off (2026-12-22): at SPREAD 5 cm short and 1-3 cm low, because the waist
+  # leans less than planned. Also the limit for the hands moving while walking.
+  loose_tolerance_m: 0.10       # hand position after each motion
+  loose_orientation_rad: 0.25   # wrist direction
+  loose_reach_ratio: 0.7        # SPREAD: this part of the way forward is enough
 # --fetch: the cloth lies on a stand beside the start position. The robot starts facing the
 # table, turns, picks, walks back the same distance and turns to the table again.
 # PROVISIONAL: layout is a sketch and turning has not been run on the robot.

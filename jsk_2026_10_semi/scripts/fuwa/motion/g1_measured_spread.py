@@ -230,16 +230,17 @@ def execution_check(opt):
     return out
 
 
-def no_cloth_check(check, opt):
-    """--no-cloth only: wider hand limits, and SPREAD is good enough after most of the way forward."""
+def loose_check(check, opt):
+    """--close only: wider hand limits, and SPREAD is good enough after most of the way forward."""
     close = opt.get('close') or {}
     limit, angle, ratio = (finite_number(close.get(k), 'close.' + k, True) for k in
-                           ('no_cloth_tolerance_m', 'no_cloth_orientation_rad', 'no_cloth_reach_ratio'))
+                           ('loose_tolerance_m', 'loose_orientation_rad', 'loose_reach_ratio'))
     if not check['position_tolerance_m'] <= limit <= .10 or not check['orientation_tolerance_rad'] <= angle <= .30:
-        raise ValueError('close.no_cloth_* limits must be between the normal ones and 0.10 m / 0.30 rad')
+        raise ValueError('close.loose_* limits must be between the normal ones and 0.10 m / 0.30 rad')
     if not .5 <= ratio <= 1.:
-        raise ValueError('close.no_cloth_reach_ratio must be 0.5..1')
-    return {**check, 'position_tolerance_m': limit, 'orientation_tolerance_rad': angle, 'reach_ratio': ratio}
+        raise ValueError('close.loose_reach_ratio must be 0.5..1')
+    return {**check, 'position_tolerance_m': limit, 'orientation_tolerance_rad': angle, 'reach_ratio': ratio,
+            'walk_hold_tolerance_m': limit}
 
 
 def reached_far_enough(start, expected, actual, ratio, limit):
@@ -352,8 +353,9 @@ class WalkSession:
         self.mode = cfg.get('walk_scene')
         self.check = execution_check(opt)
         self.no_cloth = bool((cfg.get('sequence') or {}).get('no_cloth'))
-        if self.no_cloth:      # trial of the arm motion: GEAR Sonic was seen to stop 5 cm short
-            self.check = no_cloth_check(self.check, opt)
+        self.loose = bool((cfg.get('sequence') or {}).get('loose'))
+        if self.loose:         # --close: GEAR Sonic was seen to stop 5 cm short
+            self.check = loose_check(self.check, opt)
         self.client = node.create_client(GetStateValidity, '/check_state_validity')
         if not self.client.wait_for_service(timeout_sec=5.):
             raise RuntimeError('State validity unavailable')
@@ -433,7 +435,7 @@ class WalkSession:
         if self.no_cloth:
             goals = None       # nothing between the hands: no straight line or spacing to keep, collisions only
         attempts = int(self.opt.get('planning_attempts', 1))
-        if label == 'PREPARE':     # empty hands, perhaps hanging beside the table's edge: a path is harder to find
+        if label == 'PREPARE' or self.loose:     # empty hands, perhaps hanging beside the table's edge: a path is harder to find
             attempts *= 4
         for attempt in range(1, attempts + 1):
             # OMPL is stochastic: a rejected path is discarded and planned again.
@@ -457,7 +459,7 @@ class WalkSession:
             return predicted, waist
         try:
             execute_reviewed_segments(label, [result], node.publish, node.confirm,
-                                      node.revalidate, self.start_from_here if self.no_cloth else node.execute_plan,
+                                      node.revalidate, self.start_from_here if self.loose else node.execute_plan,
                                       self.execute)
         except (ValueError, RuntimeError) as exc:
             # The standing robot sways: MoveIt refuses (code -4) when a joint is 0.01 rad off the planned start.
@@ -469,7 +471,7 @@ class WalkSession:
             return self.stage(name, state, waist, joints=joints, goals=goals, label=label, retries=retries - 1)
         hold = self.opt['finish_s'] if name == 'SPREAD' and not self.no_cloth else .25
         state, waist, errors = self.settle(predicted, expected, expected_q, hold,
-                                           start_xyz if self.no_cloth and name == 'SPREAD' else None)
+                                           start_xyz if self.loose and name == 'SPREAD' else None)
         self.record(**row, executed=True, **errors)
         return state, waist
 
@@ -485,6 +487,16 @@ class WalkSession:
         if goals is None:
             for sample in sampled_states(result, cfg['path_check']['max_joint_step_rad']):
                 self.valid(sample)
+        elif self.loose:
+            # The hands start some cm off, so no straight line; but never pull the cloth wider than it is.
+            limit = max(cfg['measured_table']['cloth_width_m'], math.dist(*start_xyz.values()) + .005)
+            spacing = []
+            for sample in sampled_states(result, cfg['path_check']['max_joint_step_rad']):
+                self.valid(sample)
+                spacing.append(math.dist(*node.fk(sample).values()))
+            if max(spacing) > limit:
+                raise ValueError(f'Hands {max(spacing):.3f} m apart, the cloth allows {limit:.3f} m')
+            row.update(spacing_m=[min(spacing), max(spacing)])
         else:
             deviation, spacing = verify_walk_path(cfg, node, result, start_xyz, goals, self.valid)
             row.update(max_deviation_m=deviation, spacing_m=[min(spacing), max(spacing)])
@@ -895,6 +907,8 @@ def run_retreat(session, state, waist):
     target = stationary_target(opt, 'SPREAD', near)
     target[1] += raise_m
     joints, goals = session.solve(joint_values(state), target)
+    if cfg.get('sequence', {}).get('loose'):
+        goals = None       # the cloth is off the hands: collisions only
     state, waist = session.stage('RAISE', state, waist, joints=joints, goals=goals)
     if cfg['sequence'].get('no_walk'):
         # The feet stay: draw the raised hands back over the cloth to where they held it.
@@ -1056,7 +1070,7 @@ def sequence_steps(session, state, waist, opt, seq, remember):
                 from fetch_cloth import return_to_table
                 state, waist = return_to_table(session, state, waist)
             continue
-        if session.no_cloth and step['name'] in ('SPREAD_1', 'SPREAD_2', 'SPREAD_3'):
+        if session.loose and step['name'] in ('SPREAD_1', 'SPREAD_2', 'SPREAD_3'):
             continue      # one motion to SPREAD: the arms are held out for less time (hot shoulders, 2026-12-22)
         joints = goals = None
         if seq.get('handover') and step['name'] in ('PREPARE', 'LIFT'):
@@ -1073,7 +1087,7 @@ def sequence_steps(session, state, waist, opt, seq, remember):
         if empty:
             goals = None
         state, waist = session.stage(step['name'], state, waist, joints=joints, goals=goals)
-        remember(step['name'], free=empty)
+        remember(step['name'], free=empty or session.loose)
         if step['name'] == 'LOWER':
             session.check_after_lower(state)
         if step['name'] == 'PREPARE' and seq.get('handover') and not session.no_cloth:
