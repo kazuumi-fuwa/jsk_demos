@@ -831,6 +831,16 @@ def run_retreat(session, state, waist):
     target[1] += raise_m
     joints, goals = session.solve(joint_values(state), target)
     state, waist = session.stage('RAISE', state, waist, joints=joints, goals=goals)
+    if cfg['sequence'].get('no_walk'):
+        # The feet stay: draw the raised hands back over the cloth to where they held it.
+        from cloth_pick_stages import lift_points
+        target = stationary_target(opt, 'LIFT', opt['initial_near_m'])
+        # 8 cm further back, so that the straight move down to the safe pose clears the table.
+        points = {side: [xyz[0] - .08, *xyz[1:]] for side, xyz in lift_points(session).items()}
+        joints, _ = session.solve(joint_values(state), target, points=points)
+        state, waist = session.stage('BACK', state, waist, joints=joints)      # no cloth: collisions only
+        print('RETREAT complete. Hands are raised in front of the robot; it has not walked.', flush=True)
+        return state, waist
     hands_x = max(xyz[0] for xyz in node.fk(state).values())
     if back + window[0] < hands_x + .05:
         raise ValueError(f'return.walk_back.back_to_m {back:.3f} m (window {window}) leaves the hands '

@@ -153,6 +153,9 @@ def test_close_flow_has_no_long_walk_and_ends_at_the_same_place():
     for near in (.36, .39, .42):        # LOWER stays at the table's edge, SPREAD at its place over the table
         assert abs(stationary_target(opt, 'LOWER', near)[0] - (near - .01)) < 1e-6
     assert stationary_target(opt, 'SPREAD', .10) == stationary_target(walk, 'SPREAD', .10)
+    still = close_flow(walk, .42, no_walk=True)
+    assert not [s for s in still['sequence'] if 'advance_m' in s]
+    assert stationary_target(still, 'LOWER', .42)[0] == .41 and stationary_target(still, 'SPREAD', .42)[0] == .60
     for bad in (.12, .7, float('nan')):
         with pytest.raises(ValueError):
             close_flow(walk, bad)
