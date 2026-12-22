@@ -381,7 +381,16 @@ class WalkSession:
             changed = [key for key in before_data if before_data[key] != after_data.get(key)]
             raise RuntimeError(f'{message}: {changed}')
 
-    def stage(self, name, state, waist, joints=None, goals=None, label=None):
+    def refused_before_moving(self, exc, start, limit=.05):
+        """True only for a refusal at the start with every arm and waist joint still where the plan began."""
+        from g1_spread_cloth import ARMS, WAIST
+        if not ('MoveIt code=-4' in str(exc) or 'Robot moved since planning' in str(exc)):
+            return False
+        self.spin(.5)
+        planned, now = joint_values(start), joint_values(self.fresh()[0])
+        return max(abs(now[k] - planned[k]) for k in ARMS + WAIST) <= limit
+
+    def stage(self, name, state, waist, joints=None, goals=None, label=None, retries=5):
         """Plan one arm stage from state. Returns the new (state, waist)."""
         from g1_plan_approach import chained_start
         from g1_spread_cloth import execute_reviewed_segments
@@ -418,8 +427,17 @@ class WalkSession:
             node.publish(label, self.reviewed)
             self.record(**row, executed=False, grasp_pelvis_m=expected)
             return predicted, waist
-        execute_reviewed_segments(label, [result], node.publish, node.confirm,
-                                  node.revalidate, node.execute_plan, self.execute)
+        try:
+            execute_reviewed_segments(label, [result], node.publish, node.confirm,
+                                      node.revalidate, node.execute_plan, self.execute)
+        except (ValueError, RuntimeError) as exc:
+            # The standing robot sways: MoveIt refuses (code -4) when a joint is 0.01 rad off the planned start.
+            if retries <= 0 or not self.refused_before_moving(exc, state):
+                raise
+            print(f'{label}: NOT started, the robot swayed since planning ({exc}). Planning again from the present '
+                  'posture; type go soon after it is shown.', flush=True)
+            state, waist = self.fresh()
+            return self.stage(name, state, waist, joints=joints, goals=goals, label=label, retries=retries - 1)
         state, waist, errors = self.settle(predicted, expected, expected_q,
                                            self.opt['finish_s'] if name == 'SPREAD' else .25)
         self.record(**row, executed=True, **errors)

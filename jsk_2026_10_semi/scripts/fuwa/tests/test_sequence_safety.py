@@ -194,6 +194,27 @@ def test_no_cloth_accepts_the_robots_hand_error_but_not_more(monkeypatch):
             m.no_cloth_check(normal, {'close': {'no_cloth_tolerance_m': bad}})
 
 
+def test_a_refused_start_is_retried_only_when_nothing_moved():
+    from types import SimpleNamespace as NS
+    import g1_measured_spread as m
+    from g1_spread_cloth import ARMS, WAIST
+    names = [*ARMS, *WAIST]
+
+    def state(value):
+        return NS(joint_state=NS(name=names, position=[value] * len(names)))
+
+    def asked(text, now):
+        session = m.WalkSession.__new__(m.WalkSession)
+        session.spin, session.fresh = lambda s: None, lambda: (state(now), {})
+        return session.refused_before_moving(RuntimeError(text), state(0.))
+    refused = 'Action failed: status=6, MoveIt code=-4'
+    assert asked(refused, .02)
+    assert asked('Robot moved since planning: left_elbow_joint; discard plan and retry', .04)
+    assert not asked(refused, .06)                                       # it did move
+    assert not asked('Action failed: status=6, MoveIt code=-6', 0.)      # timed out on the way
+    assert not asked('SPREAD 1/1: execution cancelled; remaining stages stopped', 0.)
+
+
 def test_preflight_what_a_phase_does_not_need_only_warns():
     report = pf.Report()
     report.run('camera', 'needed', lambda: (pf.FAIL, 'x'))
