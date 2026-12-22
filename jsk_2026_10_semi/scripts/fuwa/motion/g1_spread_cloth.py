@@ -455,6 +455,7 @@ def run_ros(cfg, targets, return_pose=None, execute=None, controllers=None, loca
     from rclpy.node import Node
     from rclpy.qos import QoSProfile, DurabilityPolicy, qos_profile_sensor_data
     from moveit_msgs.action import MoveGroup, ExecuteTrajectory
+    from std_msgs.msg import String
     from controller_manager_msgs.srv import ListHardwareComponents
     from rcl_interfaces.srv import GetParameters
     from rcl_interfaces.msg import ParameterType
@@ -485,6 +486,9 @@ def run_ros(cfg, targets, return_pose=None, execute=None, controllers=None, loca
             if not sys.stdin.isatty():
                 raise RuntimeError('Execution requires an interactive terminal')
             from g1_measured_spread import discard_typeahead
+            from short_words import SafeRequested, is_safe, typed_safe
+            asks_safe = phrase.startswith('SAFE POSE')     # there a word typed ahead must not count
+            if not asks_safe and typed_safe(): raise SafeRequested()
             discard_typeahead()
             what = describe(self.stage)
             print(f'\n>>> {self.stage}{": " + what if what else ""}\n    [{phrase}]\n'
@@ -492,16 +496,62 @@ def run_ros(cfg, targets, return_pose=None, execute=None, controllers=None, loca
             while rclpy.ok():
                 rclpy.spin_once(self, timeout_sec=.05)
                 if select.select([sys.stdin], [], [], 0)[0]:
-                    return accepted(sys.stdin.readline(), phrase)
+                    line = sys.stdin.readline()
+                    if not asks_safe and is_safe(line): raise SafeRequested()
+                    return accepted(line, phrase)
             return False
+        def wait(self, future, timeout, label):
+            # While the arms move, safe + Enter cancels the motion like Ctrl+C (CornerReach.action cancels the goal).
+            if not self.listening: return CornerReach.wait(self, future, timeout, label)
+            from short_words import SafeRequested, typed_safe
+            deadline = time.monotonic() + timeout
+            while rclpy.ok() and not future.done() and time.monotonic() < deadline:
+                rclpy.spin_once(self, timeout_sec=.05)
+                if self.interrupted:      # raised here, not inside spin_once: that would break the replies we need to stop
+                    self.listening = False
+                    raise KeyboardInterrupt('Ctrl+C')
+                if typed_safe():
+                    self.listening = False
+                    raise SafeRequested()
+            return CornerReach.wait(self, future, .01, label)
+        def cancel(self, handle):
+            # MoveIt answers a cancellation of /execute_trajectory only after the motion has ended (seen in
+            # simulation, 2026-12-22), so stop the arm controller itself first.
+            if self.executing and self.stop_arms():
+                try:
+                    CornerReach.wait(self, handle.get_result_async(), 5., 'End of the motion')
+                    print('The arm motion was stopped; check that the robot is still.', flush=True)
+                    return
+                except Exception as exc:
+                    self.get_logger().error(f'MoveIt did not report the end of the motion: {exc}')
+            CornerReach.cancel(self, handle)
+        def stop_arms(self):
+            from action_msgs.srv import CancelGoal
+            pending = [client.call_async(CancelGoal.Request()) for client in self.arm_cancel]   # all goals
+            self.execution_event.publish(String(data='stop'))
+            confirmed = True
+            for name, future in zip(controllers, pending):
+                try:
+                    if not CornerReach.wait(self, future, 2., name + ' stop').goals_canceling:
+                        raise RuntimeError('no motion was running there')
+                    print(f'{name}: stop sent directly to the arm controller', flush=True)
+                except Exception as exc:
+                    self.get_logger().error(f'{name}: stop NOT confirmed ({exc}). Use the physical stop procedure.')
+                    confirmed = False
+            return confirmed
         def execute_plan(self, plan):
             self.intent.begin_execution(self.stage, plan, lambda: {k: v[0] for k, v in self.joints.items()})
             done = False
+            self.interrupted = False
+            before = signal.signal(signal.SIGINT, lambda *_: setattr(self, 'interrupted', True))
             try:
+                self.listening = self.executing = True
                 result = CornerReach.execute_plan(self, plan)
                 done = True
                 return result
             finally:
+                self.listening = self.executing = False
+                signal.signal(signal.SIGINT, before)
                 self.intent.end_execution(done, self.stage)
         def scene_snapshot(self):
             # Unrelated TF trees (viewers, cameras, odometry) also appear in
@@ -518,6 +568,12 @@ def run_ros(cfg, targets, return_pose=None, execute=None, controllers=None, loca
             super().__init__('g1_spread_cloth')
             self.joints = {}
             self.stage = ''
+            self.listening = self.executing = False
+            if execute:
+                from action_msgs.srv import CancelGoal
+                self.arm_cancel = [self.create_client(CancelGoal, f'/{name}/follow_joint_trajectory/_action/cancel_goal')
+                                   for name in controllers]
+                self.execution_event = self.create_publisher(String, '/trajectory_execution_event', 1)
             self.intent = IntentDisplay(self, cfg['frame_id'])
             self.args = SimpleNamespace(required_objects=cfg['required_objects'], controllers=controllers, execution_timeout=600.0)
             self.create_subscription(JointState, '/joint_states', self.on_joints, qos_profile_sensor_data)

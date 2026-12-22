@@ -80,9 +80,11 @@ def update_table(session, ask):
 
 def recover(session, history, exc, ask=None):
     """Interactive fallback; returns the list of executed recovery steps."""
-    from g1_measured_spread import ask as ros_ask, run_return, run_safe_pose
+    from g1_measured_spread import ask as ros_ask, run_return, run_safe_pose_now
     from cloth_pick_stages import release_cloth
-    ask = ask or (lambda prompt: ros_ask(session.node, prompt))
+    from short_words import SafeRequested
+    ask = ask or (lambda prompt: ros_ask(session.node, prompt, menu=True))
+    asked_safe = isinstance(exc, SafeRequested)     # safe typed during the run: go there without the menu
     holding = getattr(session, 'holding', None)
     log_dir = session.log_dir
     report = failure_report(exc, session.records, holding, log_dir)
@@ -95,11 +97,13 @@ def recover(session, history, exc, ask=None):
     done = []
     while True:
         options = available(getattr(session, 'holding', None), len(history), bool(session.records))
+        by_word = asked_safe
         try:
-            text = ask('Recovery: ' + ' / '.join(options) + ' (Enter = HOLD; short: open / back / safe):')
+            text = 'SAFE POSE' if asked_safe else ask('Recovery: ' + ' / '.join(options) + ' (Enter = HOLD; short: open / back / safe):')
         except RuntimeError as err:  # no terminal / ROS down: never move
             print(f'No recovery input ({err}).', flush=True)
             text = 'HOLD'
+        asked_safe = False
         try:
             choice = parse_choice(text, options)
         except ValueError as err:
@@ -119,12 +123,14 @@ def recover(session, history, exc, ask=None):
                 if getattr(session, 'holding', None) is not False:
                     print('WARNING: the cloth may still be held; safe pose closes the hands and swings '
                           'the arms. RELEASE first unless that is intended.', flush=True)
-                update_table(session, ask)
-                state, _ = session.fresh()
-                run_safe_pose(session, state)
+                run_safe_pose_now(session)
             done.append(choice)
             session.record(name='RECOVERY', step=choice)
             print(f'Recovery step {choice} finished.', flush=True)
+            if by_word:
+                return done
+        except SafeRequested:      # typed while going back
+            asked_safe = True
         except (Exception, KeyboardInterrupt) as err:  # stay in the menu, robot holds
             print(f'Recovery step {choice} failed: {type(err).__name__}: {err}. Robot holds its pose.',
                   flush=True)

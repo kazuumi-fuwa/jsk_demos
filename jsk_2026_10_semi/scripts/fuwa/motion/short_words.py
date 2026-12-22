@@ -51,3 +51,31 @@ def describe(stage):
     """Japanese one-liner for a stage name such as SPREAD_2 or PICK_APPROACH_1 (empty if unknown)."""
     names = [k for k in STAGES if stage == k or stage.startswith((k + '_', k + ' '))]
     return STAGES[max(names, key=len)] if names else ''
+
+
+class SafeRequested(RuntimeError):
+    """The operator typed safe: stop what is going on and offer the safe pose."""
+    def __init__(self):
+        super().__init__('safe was typed')
+
+
+def is_safe(text):
+    return text.strip().lower() == 'safe'
+
+
+def typed_safe():
+    """True if safe + Enter was typed since the last look. Never waits; other lines are dropped."""
+    import select
+    import sys
+    try:
+        if not sys.stdin.isatty():
+            return False
+        while select.select([sys.stdin], [], [], 0)[0]:
+            line = sys.stdin.readline()
+            if is_safe(line):
+                return True
+            if not line:
+                return False
+    except (OSError, ValueError):
+        pass
+    return False

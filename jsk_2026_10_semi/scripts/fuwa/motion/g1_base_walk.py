@@ -90,6 +90,7 @@ class BaseWalker:
 
     def _drive(self, vx, wz, seconds, require_subscriber, settle_s, vy=0.):
         import rclpy
+        from short_words import SafeRequested, typed_safe
         # A new publisher is not connected at once, and commands sent before that are lost: the first
         # walk or turn would fall short.
         end = time.monotonic() + (0. if self.discovered else 2.)
@@ -100,7 +101,7 @@ class BaseWalker:
             raise RuntimeError(f'No subscriber on {self.topic}; is GEAR Sonic running and enabled?')
         msg = self.Twist()
         msg.linear.x, msg.linear.y, msg.angular.z = vx, vy, wz
-        print(f'WALK {self.topic}: vx {vx:+.3f} m/s, vy {vy:+.3f} m/s, wz {wz:+.3f} rad/s for {seconds:.2f} s (Ctrl+C stops)', flush=True)
+        print(f'WALK {self.topic}: vx {vx:+.3f} m/s, vy {vy:+.3f} m/s, wz {wz:+.3f} rad/s for {seconds:.2f} s (Ctrl+C or safe stops)', flush=True)
         # rclpy's SIGINT handler shuts the context down, after which no stop could be
         # published. While walking, Ctrl+C only sets a flag; zero velocity is sent first.
         interrupted = []
@@ -110,6 +111,9 @@ class BaseWalker:
             end = time.monotonic() + seconds
             tick = time.monotonic()
             while time.monotonic() < end and not interrupted:
+                if typed_safe():
+                    interrupted.append('safe')
+                    break
                 if not rclpy.ok():
                     raise RuntimeError('ROS shut down while walking')
                 if time.monotonic() >= tick:  # fixed RATE_HZ; spin_once returns early on traffic
@@ -120,6 +124,8 @@ class BaseWalker:
             self.stop()
             signal.signal(signal.SIGINT, previous if callable(previous) or previous in
                           (signal.SIG_DFL, signal.SIG_IGN) else signal.default_int_handler)
+        if 'safe' in interrupted:
+            raise SafeRequested()       # zero velocity was sent above
         if interrupted:
             raise KeyboardInterrupt('Walking interrupted; zero velocity sent')
         print(f'WALK stopped; waiting {settle_s:.1f} s for the robot to settle', flush=True)

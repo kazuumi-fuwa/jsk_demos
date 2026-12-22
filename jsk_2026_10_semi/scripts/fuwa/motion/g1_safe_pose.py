@@ -111,8 +111,10 @@ class SafePose:
             raise RuntimeError(label + ' timed out')
         return future.result()
 
-    def check_path(self, current, full_state=None):
-        """Returns the number of checked samples, or None when MoveIt is unavailable."""
+    def check_path(self, current, full_state=None, may_touch=()):
+        """Returns the number of checked samples, or None when MoveIt is unavailable.
+        may_touch: objects whose contacts are only noted (self.touched), not refused."""
+        self.touched = set()
         from moveit_msgs.msg import RobotState
         from moveit_msgs.srv import GetStateValidity
         if not self.validity.wait_for_service(timeout_sec=2.0):
@@ -127,7 +129,11 @@ class SafePose:
             request = GetStateValidity.Request(robot_state=state)
             response = self._wait(self.validity.call_async(request), 5.0, 'State validity')
             if not response.valid:
-                contacts = [(c.contact_body_1, c.contact_body_2) for c in response.contacts[:5]]
+                pairs = [{c.contact_body_1, c.contact_body_2} for c in response.contacts]
+                if pairs and all(pair & set(may_touch) for pair in pairs):
+                    self.touched.update(*(pair & set(may_touch) for pair in pairs))
+                    continue
+                contacts = [(c.contact_body_1, c.contact_body_2) for c in response.contacts if not {c.contact_body_1, c.contact_body_2} & set(may_touch)][:5]
                 raise ValueError(f'Straight joint path to the safe pose collides at sample '
                                  f'{i}/{len(samples)}: {contacts}')
         return len(samples)
@@ -185,15 +191,16 @@ class SafePose:
             raise RuntimeError(f'Robot moved {moved:.3f} rad since {since}; nothing sent, run again')
         return now
 
-    def run(self, confirm, full_state=None, allow_unchecked=None):
-        """Show, check, confirm, then close hands and move. confirm(phrase) -> bool."""
+    def run(self, confirm, full_state=None, allow_unchecked=None, operator_clears=()):
+        """Show, check, confirm, then close hands and move. confirm(phrase) -> bool.
+        operator_clears: the table; the operator confirms that nothing is in the way (safe typed during a run)."""
         current = self.joints()
         deltas, duration = motion_summary(current, self.cfg)
         print(f'SAFE POSE via {self.controller}: {duration:.1f} s, largest change '
               f'{max(abs(d) for d in deltas.values()):.3f} rad', flush=True)
         for name in JOINTS:
             print(f'  {name:28s} {current[name]:+.3f} -> {self.cfg["positions"][name]:+.3f}', flush=True)
-        checked = self.check_path(current, full_state)
+        checked = self.check_path(current, full_state, operator_clears)
         if checked is None:
             print('WARNING: /check_state_validity unavailable; the joint path is NOT collision-checked', flush=True)
             if not (allow_unchecked or confirm)('SAFE POSE UNCHECKED'):
@@ -204,9 +211,24 @@ class SafePose:
                   '(cloth and unmodelled objects are not checked).', flush=True)
         if confirm is None:
             return False
+        if operator_clears:
+            if self.touched:
+                print('\n!!! 登録してある位置に机があると、腕が机に当たります。机をどけてください（最初から置いていなければそのままで OK）。\n'
+                      '    机をどけられないときは safe 以外を打ち、次のメニューで back（来た道を戻る）。', flush=True)
+            print('\n=== 両腕の周りに、人・机・障害物がないことを確認したら、もう一度 safe と打ってください。'
+                  '両手を閉じて、すぐ動きます。 ===', flush=True)
         if not confirm('SAFE POSE'):
             raise RuntimeError('Safe pose cancelled')
-        self.require_unmoved(current, 'the safe pose was checked')
+        if operator_clears:
+            # Tired arms sink while the operator looks round: check again from the present posture.
+            current = self.joints()
+            noted = set(self.touched)
+            if self.check_path(current, full_state, operator_clears) is None:
+                raise RuntimeError('The path could not be checked again')
+            if self.touched - noted:
+                raise RuntimeError('The arms moved and the path now meets the table; type safe again')
+        else:
+            self.require_unmoved(current, 'the safe pose was checked')
         self.close_hands()
         # The checked path starts at `current`; refuse if the arms drifted while the hands closed.
         now = self.require_unmoved(current, 'before the hands closed')

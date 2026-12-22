@@ -297,3 +297,48 @@ def test_preflight_waits_for_publisher_discovery():
     assert pf.wait_publishers(lambda: next(counts), spins.append, 3.) == 1
     assert len(spins) == 2
     assert pf.wait_publishers(lambda: 0, lambda t: None, 0.) == 0   # nobody: still 0 -> FAIL upstream
+
+
+def test_safe_typed_during_a_run_skips_the_menu_and_the_table_question(tmp_path, monkeypatch):
+    import g1_measured_spread as m
+    from short_words import SafeRequested
+    moved = []
+    monkeypatch.setattr(m, 'run_safe_pose_now', lambda session: moved.append('safe'))
+
+    def ask(prompt):
+        raise AssertionError('asked: ' + prompt)
+    assert recover(Session(tmp_path, False), [{}], SafeRequested(), ask=ask) == ['SAFE POSE']
+    assert moved == ['safe']
+
+
+def test_declined_safe_pose_falls_back_to_the_menu(tmp_path, monkeypatch):
+    import g1_measured_spread as m
+    from short_words import SafeRequested
+
+    def declined(session):
+        raise RuntimeError('Safe pose cancelled')
+    monkeypatch.setattr(m, 'run_safe_pose_now', declined)
+    asked = []
+    assert recover(Session(tmp_path, False), [{}], SafeRequested(), ask=lambda p: asked.append(p) or '') == []
+    assert len(asked) == 1
+
+
+def test_safe_pose_notes_the_table_but_refuses_other_contacts():
+    from types import SimpleNamespace as NS
+    pytest.importorskip('moveit_msgs')
+    from g1_safe_pose import JOINTS, SafePose
+    cfg = yaml.safe_load((ROOT / 'config/safe_pose.yaml').read_text())
+    pose = SafePose.__new__(SafePose)
+    pose.cfg = cfg
+    pose.validity = NS(wait_for_service=lambda timeout_sec: True, call_async=lambda request: None)
+    here = {n: cfg['positions'][n] + .1 for n in JOINTS}
+
+    def contacts(*pairs):
+        pose._wait = lambda *a: NS(valid=not pairs, contacts=[NS(contact_body_1=a, contact_body_2=b) for a, b in pairs])
+    contacts(('table', 'left_hand'))
+    assert pose.check_path(here, may_touch=('table',)) and pose.touched == {'table'}
+    with pytest.raises(ValueError):
+        pose.check_path(here)
+    contacts(('table', 'left_hand'), ('torso', 'left_hand'))
+    with pytest.raises(ValueError):
+        pose.check_path(here, may_touch=('table',))

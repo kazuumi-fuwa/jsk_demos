@@ -8,7 +8,7 @@ from pathlib import Path
 import sys
 import yaml
 from g1_spread_cloth import validate_config, run_ros, table_xy
-from short_words import expand
+from short_words import expand, SafeRequested, is_safe, typed_safe
 
 STAGE_MAP={'lift':'lift','approach':'stretch','lower':'reach','forward':'lower','spread':'pull'}
 
@@ -267,7 +267,8 @@ def discard_typeahead():
         pass
 
 
-def ask(node, prompt):
+def ask(node, prompt, menu=False):
+    """menu: the recovery menu, where safe is one of the answers; elsewhere it stops everything."""
     import select
     import rclpy
     if not sys.stdin.isatty():
@@ -283,6 +284,8 @@ def ask(node, prompt):
             line = sys.stdin.readline()
             if not line:
                 raise RuntimeError('Operator input closed')
+            if not menu and is_safe(line):
+                raise SafeRequested()
             return expand(line.strip())
     raise RuntimeError('ROS shut down')
 
@@ -383,6 +386,8 @@ class WalkSession:
         until = time.monotonic() + seconds
         while time.monotonic() < until:
             rclpy.spin_once(self.node, timeout_sec=.05)
+            if self.execute and typed_safe():
+                raise SafeRequested()
 
     def record(self, **row):
         row.setdefault('near_m', self.cfg['measured_table']['near_edge_distance_m'])
@@ -927,6 +932,17 @@ def run_retreat(session, state, waist):
     state, waist = session.walk(step, state, waist, cfg['sequence'].get('nominal_walk', False), nominal=back)
     print('RETREAT complete. Hands are raised and clear of the table.', flush=True)
     return state, waist
+
+
+def run_safe_pose_now(session, config='config/safe_pose.yaml'):
+    """safe typed by the operator: no table question; the operator looks and types safe once more.
+    The table of the Planning Scene may be gone or elsewhere, so it is reported but does not refuse."""
+    from g1_safe_pose import SafePose, load_safe_pose
+    safe = SafePose(session.node, load_safe_pose(config), session.execute,
+                    lambda: joint_values(session.node.initial()[0]))
+    safe.run(session.node.confirm, full_state=joint_values(session.node.initial()[0]),
+             operator_clears=(session.cfg['measured_table']['id'], 'spread_assumed_legs'))
+    session.record(name='SAFE_POSE', executed=True)
 
 
 def run_safe_pose(session, state, config='config/safe_pose.yaml'):
