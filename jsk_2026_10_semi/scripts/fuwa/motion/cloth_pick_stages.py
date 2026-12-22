@@ -29,6 +29,7 @@ PICK_STAGES = ('PICK_PREGRASP', 'PICK_DESCEND', 'GRASP', 'PICK_LIFT')
 STOP_POINTS = ('PICK_DESCEND', 'GRASP', 'PICK_LIFT')
 GRASP_MODES = ('hands', 'attached')
 OPEN_POSITIONS = [0.0] * 6
+LOW_HAND_Z_M = -.10      # pelvis frame. Working postures are above 0; hanging arms and the safe pose at -0.23..-0.30
 
 _RANGES = {  # key: (min, max) accepted values, metres / radians / seconds
     'approach_m': (0.03, 0.25),
@@ -293,6 +294,35 @@ def grasp_mode(session):
     return session.cfg.get('sequence', {}).get('grasp_mode', 'hands')
 
 
+def hands_low(session):
+    """True if a hand is down beside the legs, where opening fingers catch on the knee (seen 2026-12-22)."""
+    heights = [xyz[2] for xyz in session.node.fk(session.node.initial()[0]).values()]
+    return min(heights) < LOW_HAND_Z_M
+
+
+def confirm_opening(session):
+    """The usual question; with low hands a phrase without a short word, so that it is never typed by habit."""
+    if not hands_low(session):
+        return session.node.confirm('OPEN BOTH HANDS')
+    print('!!! 手が低い位置にあります。ここで開くと指が膝に当たります。ふつうは開かず、腕を上げてから開いてください。\n'
+          '    指の周りが空いているのを見て、それでも開くときだけ、下の長い言葉をそのまま打ってください。', flush=True)
+    return session.node.confirm('OPEN HANDS WHILE LOW')
+
+
+def close_before_lowering(session, state, waist):
+    """RETRACE ends with the arms down: close the hands while they are still up."""
+    if not session.execute or grasp_mode(session) != 'hands' or session.cfg.get('sequence', {}).get('no_cloth'):
+        return state, waist
+    from g1_safe_pose import load_safe_pose
+    session.node.stage = 'CLOSE_HANDS'
+    print('=== CLOSE_HANDS: 腕を下ろす前に両手を閉じます。布と指が手の中にないことを確かめてください。 ===', flush=True)
+    if not session.node.confirm('CLOSE BOTH HANDS'):
+        raise RuntimeError('Hand closing cancelled; the arms stay up')
+    hands = load_safe_pose('config/safe_pose.yaml')['hands']
+    set_hands(session, hands['positions'], hands['duration_s'])
+    return session.fresh()
+
+
 def release_cloth(session, duration_s=2.0):
     """Operator-confirmed release: open both hands, or detach an attached cloth."""
     node = session.node
@@ -302,7 +332,7 @@ def release_cloth(session, duration_s=2.0):
             raise RuntimeError('Cloth detach not confirmed')
     else:
         print('=== RELEASE: both hands will OPEN. The cloth drops where it is. ===', flush=True)
-        if not node.confirm('OPEN BOTH HANDS'):
+        if not confirm_opening(session):
             raise RuntimeError('Hand opening cancelled')
         set_hands(session, OPEN_POSITIONS, duration_s)
     session.holding = False
@@ -310,13 +340,13 @@ def release_cloth(session, duration_s=2.0):
 
 
 def open_empty_hands(session, state, waist, duration_s=2.0):
-    """Before the arms go up for the handover: the safe pose left the hands closed."""
+    """At PREPARE, before the handover: the safe pose left the hands closed, and down there they must not open."""
     if not session.execute:
         print('OPEN_HANDS (plan only): both hands would open', flush=True)
         return state, waist
     session.node.stage = 'OPEN_HANDS'
     print('=== OPEN_HANDS: both hands will open. Keep fingers clear. ===', flush=True)
-    if not session.node.confirm('OPEN BOTH HANDS'):
+    if not confirm_opening(session):
         raise RuntimeError('Hand opening cancelled')
     set_hands(session, OPEN_POSITIONS, duration_s)
     session.record(name='OPEN_HANDS', executed=True)

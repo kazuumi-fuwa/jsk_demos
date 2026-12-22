@@ -305,7 +305,9 @@ def test_handover_closes_opens_again_and_releases(monkeypatch):
     monkeypatch.setattr(m, 'ask', lambda node, prompt: next(answers))
     from types import SimpleNamespace as NS
     asked = []
-    session = NS(node=NS(confirm=lambda p: asked.append(p) or True), execute='hardware', holding=False,
+    height = [.16]
+    session = NS(node=NS(confirm=lambda p: asked.append(p) or True, initial=lambda: ('state', {}),
+                         fk=lambda _: {'left': [.3, .2, height[0]], 'right': [.3, -.2, height[0]]}), execute='hardware', holding=False,
                  cfg={'sequence': {'grasp_mode': 'hands'}}, fresh=lambda: ('state', {}), record=lambda **k: None)
     pick = {'hands': {'positions': [1.] * 6, 'duration_s': 2.}}
     c.open_empty_hands(session, None, None)
@@ -314,3 +316,26 @@ def test_handover_closes_opens_again_and_releases(monkeypatch):
     c.release_cloth(session)
     assert moves[-1] == 'open' and session.holding is False
     assert asked == ['OPEN BOTH HANDS', 'GRASP CLOTH', 'GRASP CLOTH', 'OPEN BOTH HANDS']
+    height[0] = -.25       # hanging arms or the safe pose: the usual word must not open the hands
+    c.release_cloth(session)
+    assert asked[-1] == 'OPEN HANDS WHILE LOW'
+    from short_words import accepted
+    assert not accepted('open', asked[-1])
+
+
+def test_retrace_closes_the_hands_before_the_arms_go_down(monkeypatch):
+    import cloth_pick_stages as c
+    import g1_measured_spread as m
+    from types import SimpleNamespace as NS
+    calls = []
+    monkeypatch.setattr(c, 'set_hands', lambda s, positions, d: calls.append('close' if any(positions) else 'open'))
+    history = [{'positions': {}, 'grasp_pelvis_m': {}, 'free': True} for _ in range(3)]
+    for mode, no_cloth, expected in (('hands', False, ['RETURN_1', 'close', 'RETURN_2']),
+                                     ('attached', False, ['RETURN_1', 'RETURN_2']),
+                                     ('hands', True, ['RETURN_1', 'RETURN_2'])):
+        calls.clear()
+        session = NS(node=NS(confirm=lambda p: True), execute='hardware', fresh=lambda: ('state', {}),
+                     cfg={'sequence': {'grasp_mode': mode, 'no_cloth': no_cloth}},
+                     stage=lambda name, state, waist, label=None, **k: calls.append(label) or (state, waist))
+        m.run_return(session, 'state', {}, history)
+        assert calls == expected

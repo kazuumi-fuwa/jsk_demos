@@ -1,14 +1,14 @@
 """What the operator types. One short word per KIND of step; the full phrase still works.
 
 Pure helpers, no ROS. A phrase without a short word (e.g. 'DESCEND UNCHECKED', 'SAFE POSE
-UNCHECKED') skips a check and must be typed in full.
+UNCHECKED', 'OPEN HANDS WHILE LOW') skips a check and must be typed in full.
 """
 _PREFIX = {'EXECUTE ': 'go', 'WALK ': 'walk', 'TURN ': 'turn', 'SIDESTEP ': 'side'}
 _EXACT = {
     'UPDATE HARDWARE SCENE': 'ok', 'SWEEP HARDWARE SCENE': 'ok',
     'GRASP CLOTH': 'grasp', 'CLOTH GRASPED': 'held', 'CLOTH ATTACHED': 'held',
     'OPEN BOTH HANDS': 'open', 'HANDS OPEN': 'open', 'CLOTH DETACHED': 'off',
-    'CLOTH REMOVED': 'clear', 'SAFE POSE': 'safe',
+    'CLOTH REMOVED': 'clear', 'CLOSE BOTH HANDS': 'close', 'SAFE POSE': 'safe',
 }
 ANSWERS = {'cam': 'CAMERA', 'est': 'ESTIMATE', 'keep': 'CONTINUE DRAW',
            'hold': 'HOLD', 'open': 'RELEASE', 'back': 'RETRACE', 'safe': 'SAFE POSE'}
@@ -20,7 +20,7 @@ STAGES = {
     'PICK_PULL': '握ったまま台の下から手前へ引く',
     'PICK_DESCEND': '両手を布まで下ろす', 'PICK_LIFT': '布を持ち上げる',
     'GRASP': '布をつかむ', 'HANDOVER': '布を手に受け取る', 'RELEASE': '布から手を離す',
-    'OPEN_HANDS': '両手を開く',
+    'OPEN_HANDS': '両手を開く', 'CLOSE_HANDS': '両手を閉じる',
     'LIFT': '布を持って歩く姿勢にする', 'WALK_FROM_CLOTH': '布の台から後ろへ下がる',
     'TURN_TO_TABLE': '左へ回って机を向く', 'TURN_TO_TABLE_FIX': '机に正対するよう向きを直す',
     'ALIGN_TURN': '机に正対するよう向きを直す', 'ALIGN_SIDE': '机の真ん中に来るよう横に歩く',

@@ -146,6 +146,8 @@ def main():
 
     print("WARNING: This can move the physical hand.")
     print("Verify hand type, finger clearance and E-stop.")
+    if args.action == "open":
+        print("腕を下ろしたまま開くと指が膝に当たります。腕を上げてから、または指の周りが空いているのを見てから開いてください。")
 
     phrase = f"{args.action.upper()} {args.hand.upper()} HAND"
 

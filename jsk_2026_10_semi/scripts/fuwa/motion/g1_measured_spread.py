@@ -901,6 +901,9 @@ def run_return(session, state, waist, history):
     if session.execute and not node.confirm('CLOTH REMOVED'):
         raise RuntimeError('Cloth removal not confirmed; return cancelled')
     for i, item in enumerate(reversed(history[:-1]), 1):
+        if i == len(history) - 1:
+            from cloth_pick_stages import close_before_lowering
+            state, waist = close_before_lowering(session, state, waist)
         state, waist = session.stage('RETURN', state, waist, joints=item['positions'],
                                      goals=None if history[-i].get('free') else item['grasp_pelvis_m'],
                                      label=f'RETURN_{i}')
@@ -1078,9 +1081,6 @@ def sequence_steps(session, state, waist, opt, seq, remember):
                                               ask_again=True)
         session.node.stage = 'TABLE_MEASURE'
         session.remeasure_table(state, required=moved)
-    if seq.get('handover') and seq.get('grasp_mode') == 'hands' and not seq.get('no_cloth'):
-        from cloth_pick_stages import open_empty_hands
-        state, waist = open_empty_hands(session, state, waist)
     for step in opt['sequence']:
         if 'advance_m' in step:
             state, waist = session.walk(step, state, waist, seq.get('nominal_walk', False))
@@ -1141,7 +1141,9 @@ def sequence_steps(session, state, waist, opt, seq, remember):
             session.check_after_lower(state)
         if step['name'] == 'PREPARE' and seq.get('handover') and not session.no_cloth:
             # Spread phase on its own: the operator gives the cloth at PREPARE.
-            from cloth_pick_stages import grasp_cloth
+            from cloth_pick_stages import grasp_cloth, open_empty_hands
+            if seq.get('grasp_mode') == 'hands':      # only now: beside the legs the fingers catch on the knees
+                state, waist = open_empty_hands(session, state, waist)
             state, waist = grasp_cloth(session, state, waist, seq['pick_config'], label='HANDOVER')
     print('SPREAD complete. ' + ('Hands (no cloth)' if session.no_cloth else 'Cloth held') + ' at the final pose.', flush=True)
     state, waist = run_retreat(session, state, waist)
