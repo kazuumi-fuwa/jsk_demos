@@ -171,8 +171,7 @@ def test_no_cloth_accepts_the_robots_hand_error_but_not_more(monkeypatch):
     normal = m.execution_check(walk)
     trial = m.no_cloth_check(normal, walk)
     assert normal['position_tolerance_m'] == .02
-    assert {k: v for k, v in trial.items() if k != 'position_tolerance_m'} == \
-        {k: v for k, v in normal.items() if k != 'position_tolerance_m'}
+    assert trial['settle_timeout_s'] == normal['settle_timeout_s']
     names = [*ARMS, *WAIST, PELVIS]
     state = NS(joint_state=NS(name=names, position=[0.] * len(names)))
 
@@ -186,12 +185,24 @@ def test_no_cloth_accepts_the_robots_hand_error_but_not_more(monkeypatch):
         session.spin = session.require_scene = session.show = lambda *a, **k: None
         return session.settle(state, {'left': [0., 0., 0.]}, {'left': [0., 0., 0., 1.]}, 0.)
     assert settle(trial, .048)[2]['grasp_error_m'] == pytest.approx(.048)
-    for check, off, angle in ((normal, .048, 0.), (trial, .09, 0.), (trial, .048, .2)):
+    for check, off, angle in ((normal, .048, 0.), (trial, .11, 0.), (trial, .048, .3)):
         with pytest.raises(ValueError, match='Endpoint mismatch'):
             settle(check, off, angle)
     for bad in (.01, .2):
         with pytest.raises(ValueError):
-            m.no_cloth_check(normal, {'close': {'no_cloth_tolerance_m': bad}})
+            m.no_cloth_check(normal, {'close': {**walk['close'], 'no_cloth_tolerance_m': bad}})
+
+
+def test_spread_is_good_enough_after_most_of_the_way():
+    from g1_measured_spread import reached_far_enough
+    start, goal = {'left': [.38, .27, .06], 'right': [.38, -.27, .06]}, {'left': [.60, .27, .06], 'right': [.60, -.27, .06]}
+
+    def judge(left_x, dz=0.):
+        return reached_far_enough(start, goal, {'left': [left_x, .27, .06 + dz], 'right': [.58, -.27, .06]}, .7, .10)
+    assert judge(.54) and judge(.54, -.08)
+    assert not judge(.52)            # one hand only 64 % of the way
+    assert not judge(.54, -.12)      # too low
+    assert not judge(.72)            # too far
 
 
 def test_a_refused_start_is_retried_only_when_nothing_moved():

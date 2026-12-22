@@ -231,11 +231,26 @@ def execution_check(opt):
 
 
 def no_cloth_check(check, opt):
-    """--no-cloth only: the same checks with a wider hand position limit."""
-    limit = finite_number((opt.get('close') or {}).get('no_cloth_tolerance_m'), 'close.no_cloth_tolerance_m', True)
-    if not check['position_tolerance_m'] <= limit <= .10:
-        raise ValueError('close.no_cloth_tolerance_m must be between the normal tolerance and 0.10 m')
-    return {**check, 'position_tolerance_m': limit}
+    """--no-cloth only: wider hand limits, and SPREAD is good enough after most of the way forward."""
+    close = opt.get('close') or {}
+    limit, angle, ratio = (finite_number(close.get(k), 'close.' + k, True) for k in
+                           ('no_cloth_tolerance_m', 'no_cloth_orientation_rad', 'no_cloth_reach_ratio'))
+    if not check['position_tolerance_m'] <= limit <= .10 or not check['orientation_tolerance_rad'] <= angle <= .30:
+        raise ValueError('close.no_cloth_* limits must be between the normal ones and 0.10 m / 0.30 rad')
+    if not .5 <= ratio <= 1.:
+        raise ValueError('close.no_cloth_reach_ratio must be 0.5..1')
+    return {**check, 'position_tolerance_m': limit, 'orientation_tolerance_rad': angle, 'reach_ratio': ratio}
+
+
+def reached_far_enough(start, expected, actual, ratio, limit):
+    """Both hands went at least ratio of the way forward; sideways and in height they are within limit."""
+    for side in expected:
+        planned = expected[side][0] - start[side][0]
+        if planned <= 0. or actual[side][0] - start[side][0] < ratio * planned:
+            return False
+        if actual[side][0] - expected[side][0] > limit or math.dist(actual[side][1:], expected[side][1:]) > limit:
+            return False
+    return True
 
 
 def joint_values(state):
@@ -381,6 +396,19 @@ class WalkSession:
             changed = [key for key in before_data if before_data[key] != after_data.get(key)]
             raise RuntimeError(f'{message}: {changed}')
 
+    def start_from_here(self, plan, limit=.03):
+        """Execute the confirmed path with its first point moved to the present posture (the robot sways a little
+        while the operator reads). Further than limit from the plan: MoveIt refuses as before."""
+        import copy
+        plan = copy.deepcopy(plan)
+        traj = plan.planned_trajectory.joint_trajectory
+        first = traj.points[0]
+        now = joint_values(self.fresh()[0])
+        here = [now.get(name, value) for name, value in zip(traj.joint_names, first.positions)]
+        if max(abs(a - b) for a, b in zip(here, first.positions)) <= limit:
+            first.positions = here
+        self.node.execute_plan(plan)
+
     def refused_before_moving(self, exc, start, limit=.05):
         """True only for a refusal at the start with every arm and waist joint still where the plan began."""
         from g1_spread_cloth import ARMS, WAIST
@@ -429,7 +457,8 @@ class WalkSession:
             return predicted, waist
         try:
             execute_reviewed_segments(label, [result], node.publish, node.confirm,
-                                      node.revalidate, node.execute_plan, self.execute)
+                                      node.revalidate, self.start_from_here if self.no_cloth else node.execute_plan,
+                                      self.execute)
         except (ValueError, RuntimeError) as exc:
             # The standing robot sways: MoveIt refuses (code -4) when a joint is 0.01 rad off the planned start.
             if retries <= 0 or not self.refused_before_moving(exc, state):
@@ -438,8 +467,9 @@ class WalkSession:
                   'posture; type go soon after it is shown.', flush=True)
             state, waist = self.fresh()
             return self.stage(name, state, waist, joints=joints, goals=goals, label=label, retries=retries - 1)
-        state, waist, errors = self.settle(predicted, expected, expected_q,
-                                           self.opt['finish_s'] if name == 'SPREAD' else .25)
+        hold = self.opt['finish_s'] if name == 'SPREAD' and not self.no_cloth else .25
+        state, waist, errors = self.settle(predicted, expected, expected_q, hold,
+                                           start_xyz if self.no_cloth and name == 'SPREAD' else None)
         self.record(**row, executed=True, **errors)
         return state, waist
 
@@ -468,7 +498,7 @@ class WalkSession:
         self.valid(state)
         return state, waist
 
-    def settle(self, predicted, expected, expected_q, hold):
+    def settle(self, predicted, expected, expected_q, hold, reach_from=None):
         """Simulation: strict joint and FK endpoint. Hardware: wrist poses with a settle window."""
         import time
         from g1_spread_cloth import ARMS, WAIST, PELVIS
@@ -488,8 +518,10 @@ class WalkSession:
                       'grasp_error_m': max(math.dist(xyz[s], expected[s]) for s in xyz),
                       'wrist_angle_error_rad': max(angle_between(q[s], expected_q[s]) for s in q)}
             if hardware:
-                ok = (errors['grasp_error_m'] <= c['position_tolerance_m'] and
-                      errors['wrist_angle_error_rad'] <= c['orientation_tolerance_rad'])
+                near_enough = errors['grasp_error_m'] <= c['position_tolerance_m'] or (
+                    reach_from is not None and
+                    reached_far_enough(reach_from, expected, xyz, c['reach_ratio'], c['position_tolerance_m']))
+                ok = near_enough and errors['wrist_angle_error_rad'] <= c['orientation_tolerance_rad']
             else:
                 ok = (errors['joint_error_rad'] <= .03 and
                       errors['grasp_error_m'] <= cfg['planning']['position_tolerance'])
@@ -1024,6 +1056,8 @@ def sequence_steps(session, state, waist, opt, seq, remember):
                 from fetch_cloth import return_to_table
                 state, waist = return_to_table(session, state, waist)
             continue
+        if session.no_cloth and step['name'] in ('SPREAD_1', 'SPREAD_2', 'SPREAD_3'):
+            continue      # one motion to SPREAD: the arms are held out for less time (hot shoulders, 2026-12-22)
         joints = goals = None
         if seq.get('handover') and step['name'] in ('PREPARE', 'LIFT'):
             # Nothing to do with the table yet: always in front of the robot, however far the table is.
