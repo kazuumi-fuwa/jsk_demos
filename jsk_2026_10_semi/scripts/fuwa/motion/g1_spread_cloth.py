@@ -533,6 +533,7 @@ def run_ros(cfg, targets, return_pose=None, execute=None, controllers=None, loca
                                                   QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
             self.table_marker = self.create_publisher(Marker,'/measured_spread_table_marker',QoSProfile(depth=1,durability=DurabilityPolicy.TRANSIENT_LOCAL))
         on_joints = CornerReach.on_joints
+        now_ns = CornerReach.now_ns
         def initial(self):
             if not self.scene.wait_for_service(timeout_sec=5.0):
                 raise RuntimeError('/get_planning_scene unavailable')
@@ -571,7 +572,7 @@ def run_ros(cfg, targets, return_pose=None, execute=None, controllers=None, loca
             while time.monotonic() < deadline:
                 rclpy.spin_once(self, timeout_sec=.05)
                 try:
-                    now=self.get_clock().now().nanoseconds
+                    now=self.now_ns()
                     check_start_state({n: joints[n] for n in required}, self.joints,now)
                     if PELVIS in required:
                         check_start_state({PELVIS:joints[PELVIS]},self.joints,now,tolerance=cfg['planning']['pelvis_height']['tolerance'])
@@ -616,7 +617,7 @@ def run_ros(cfg, targets, return_pose=None, execute=None, controllers=None, loca
             expected = dict(zip(planned.name, planned.position))
             required = independent_robot_joints(cfg['planning']['joint_limits_urdf'])
             if not set(required) <= expected.keys(): raise RuntimeError('Planned start missing robot joints')
-            now = self.get_clock().now().nanoseconds
+            now = self.now_ns()
             check_start_state({n:expected[n] for n in required}, self.joints, now)
             traj = plan.planned_trajectory.joint_trajectory
             from cloth_reach_checks import check_trajectory

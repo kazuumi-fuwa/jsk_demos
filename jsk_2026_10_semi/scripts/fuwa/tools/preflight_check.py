@@ -241,6 +241,7 @@ def ros_checks(report, args, phase, spec, walk):
     from rclpy.qos import qos_profile_sensor_data
     from sensor_msgs.msg import JointState
     from g1_safe_pose import HAND_JOINTS, JOINTS
+    from robot_clock import RobotClock
     need = needs(phase)
     hardware = args.mode == 'hardware'
     controller = 'gear_sonic_controller' if hardware else 'upper_body_controller'
@@ -248,7 +249,7 @@ def ros_checks(report, args, phase, spec, walk):
 
     rclpy.init()
     node = rclpy.create_node('fuwa_preflight_check')
-    latest = {}
+    latest, clock = {}, RobotClock()
 
     def wait_for(key, seconds):
         end = time.monotonic() + seconds
@@ -257,7 +258,7 @@ def ros_checks(report, args, phase, spec, walk):
         return latest.get(key)
 
     def age(stamp):
-        return (node.get_clock().now().nanoseconds - (stamp.sec * 10**9 + stamp.nanosec)) / 1e9
+        return (clock.now_ns(node.get_clock().now().nanoseconds) - (stamp.sec * 10**9 + stamp.nanosec)) / 1e9
 
     try:
         # -- joint states
@@ -266,7 +267,8 @@ def ros_checks(report, args, phase, spec, walk):
 
         def on_joints(m):
             latest.setdefault('joints', m)
-            names.update(dict.fromkeys(m.name, age(m.header.stamp)))
+            clock.observe(m.header.stamp.sec * 10**9 + m.header.stamp.nanosec, node.get_clock().now().nanoseconds)
+            names.update(dict.fromkeys(m.name, m.header.stamp))
         node.create_subscription(JointState, '/joint_states', on_joints, qos_profile_sensor_data)
         msg = wait_for('joints', 3.)
         end = time.monotonic() + 1.
@@ -275,8 +277,10 @@ def ros_checks(report, args, phase, spec, walk):
         report.run('robot', '/joint_states publishers', lambda: publisher_result(
             wait_publishers(lambda: node.count_publishers('/joint_states'),
                             lambda t: rclpy.spin_once(node, timeout_sec=t), 3.), '/joint_states', 2 if hardware else 1))
-        report.run('robot', '/joint_states fresh', lambda: age_result(max(names.values(), key=abs) if names else None,
+        report.run('robot', '/joint_states fresh', lambda: age_result(max(map(age, names.values()), key=abs) if names else None,
                                                                       0.5, 'joint state', JOINT_FUTURE_S))
+        report.run('robot', 'clock', lambda: (WARN, 'not measured, or too far from this PC to correct')
+                   if clock.ahead_ns is None else (PASS, f'robot {clock.ahead_s:+.2f} s from this PC; corrected for'))
         if msg:
             from g1_spread_cloth import independent_robot_joints
             urdf = spec['planning']['joint_limits_urdf']

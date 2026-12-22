@@ -112,7 +112,8 @@ class CornerReach(Node):
         self.display = self.create_publisher(DisplayTrajectory, '/display_planned_path', qos)
 
     def now_ns(self):
-        return self.get_clock().now().nanoseconds
+        from robot_clock import robot_now_ns
+        return robot_now_ns(self)
 
     def on_target(self, msg):
         obs = Observation((msg.point.x, msg.point.y, msg.point.z), msg.header.frame_id,
@@ -132,6 +133,8 @@ class CornerReach(Node):
             self.joints.clear()
             return
         stamp = msg.header.stamp.sec * 1_000_000_000 + msg.header.stamp.nanosec
+        from robot_clock import observe
+        observe(self, stamp)
         for name, position in zip(msg.name, msg.position):
             self.joints[name] = (position, stamp)
 

@@ -135,7 +135,7 @@ def main():
     stamp = messages[-1].header.stamp
     age = now - stamp.sec - stamp.nanosec / 1e9
     if abs(age) > MAX_STAMP_AGE_S:
-        print(f'WARN  images are stamped {age:+.1f} s from now: a rosbag, or clocks out of sync?')
+        print(f'WARN  images are stamped {age:+.1f} s from now: a rosbag, or the robot\'s clock is off (then harmless)')
     print(f'{len(messages)} depth images in {args.duration:.1f} s, using {len(frames)}')
     results = estimate_frames(frames, table)
     summary = summarize(results, table)

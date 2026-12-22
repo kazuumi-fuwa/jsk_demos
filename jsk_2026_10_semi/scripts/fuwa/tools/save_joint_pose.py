@@ -24,6 +24,7 @@ def main():
     args = parser.parse_args()
     if not math.isfinite(args.timeout) or args.timeout <= 0:
         parser.error('--timeout must be finite and positive')
+    from robot_clock import observe, robot_now_ns
     rclpy.init()
     node = Node('save_joint_pose')
     result = []
@@ -34,7 +35,8 @@ def main():
             diagnostic['malformed'] += 1
             return
         stamp = msg.header.stamp.sec * 1000000000 + msg.header.stamp.nanosec
-        age = (node.get_clock().now().nanoseconds - stamp) / 1e9
+        observe(node, stamp)
+        age = (robot_now_ns(node) - stamp) / 1e9
         diagnostic['age'] = age
         if stamp <= 0 or not -0.1 <= age <= 1.0:
             diagnostic['time'] += 1

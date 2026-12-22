@@ -69,13 +69,14 @@ class TableEdgeReader:
 
     def _measure(self, expected_m, seconds):
         import rclpy
+        from robot_clock import robot_now_ns
         from table_edge_reader import estimate_frames, summarize
         self.source.messages.clear()          # nothing seen before the robot stopped
         end = time.monotonic() + seconds
         while time.monotonic() < end + .2:    # a little longer for the TF of the last images
             rclpy.spin_once(self.node, timeout_sec=.05)
         messages = [m for arrived, m in self.source.messages if arrived <= end]
-        now = self.node.get_clock().now().nanoseconds / 1e9
+        now = robot_now_ns(self.node) / 1e9
         fresh = [m for m in messages
                  if abs(now - m.header.stamp.sec - m.header.stamp.nanosec / 1e9) <= seconds + .5]
         if not messages or self.source.info is None:
