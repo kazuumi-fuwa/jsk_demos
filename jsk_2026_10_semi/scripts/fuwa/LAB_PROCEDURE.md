@@ -1,6 +1,6 @@
 # 研究室での実行手順（認識して拾う → 広げる、段階的に検証）
 
-2026-12-18 作成。対象はブランチ `fuwa/code-cleanup`（`kazuumi-fuwa/jsk_demos`）。**ここに書いたものはすべて実機で未検証**で、確認したのはオフラインのテストだけ。各段階で「計画のみ → 布なしで実行 → 布ありで実行」の順に進め、うまくいかなければその段階で止める。
+2026-12-18 作成。対象はブランチ `fuwa/develop`（`kazuumi-fuwa/jsk_demos`）。**ここに書いたものはすべて実機で未検証**で、確認したのはオフラインのテストだけ。各段階で「計画のみ → 布なしで実行 → 布ありで実行」の順に進め、うまくいかなければその段階で止める。
 
 全体は３つのフェーズに分けて検証し、両方うまくいったら最後につなげる。
 
@@ -38,7 +38,7 @@
    cd ~/fuwa/jsk_demos/jsk_2026_10_semi/scripts/fuwa
    git status --short          # 何か出たら、ブランチを切り替える前に中身を見る
    git fetch kazuumi-fuwa      # リモートがなければ 1 章
-   git switch -c fuwa/fetch-sequence --track kazuumi-fuwa/fuwa/fetch-sequence   # 2 回目からは git switch fuwa/fetch-sequence && git pull --ff-only
+   git switch -c fuwa/develop --track kazuumi-fuwa/fuwa/develop   # 2 回目からは git switch fuwa/develop && git pull --ff-only
    source tools/setup_environment.bash hardware ~/ros/colcon_ws/install/setup.bash
    python3 tools/preflight_check.py --mode hardware --phase fetch --offline
    HF_HUB_OFFLINE=1 ~/fuwa/.venv-grounding/bin/python3 -c "
@@ -116,6 +116,8 @@
 
 ## 1. 準備
 
+**最新は常に `fuwa/develop`。** 新しい作業は別のブランチで行い、確認できたものだけを `fuwa/develop` に入れる。
+
 このブランチは個人の fork（`https://github.com/kazuumi-fuwa/jsk_demos`）にだけある。研究室PCの `origin` は本家（jsk-ros-pkg）なので、`origin` から pull しても取れない（「最新」と表示されるだけ）。fork はリモート名 `kazuumi-fuwa` で登録して使う。
 
 ```bash
@@ -124,19 +126,17 @@ cd ~/fuwa/jsk_demos
 git remote -v        # kazuumi-fuwa がなければ下の行で登録する（初回だけ）
 git remote add kazuumi-fuwa https://github.com/kazuumi-fuwa/jsk_demos
 git fetch kazuumi-fuwa
-git switch fuwa/code-cleanup
-git branch -u kazuumi-fuwa/fuwa/code-cleanup     # 追跡先を fork にする（初回だけ）
+git switch fuwa/develop
+git branch -u kazuumi-fuwa/fuwa/develop     # 追跡先を fork にする（初回だけ）
 git pull --ff-only
-git status -sb       # 1行目が "## fuwa/code-cleanup...kazuumi-fuwa/fuwa/code-cleanup" で、behind/ahead がなければ最新
+git status -sb       # 1行目が "## fuwa/develop...kazuumi-fuwa/fuwa/develop" で、behind/ahead がなければ最新
 cd jsk_2026_10_semi/scripts/fuwa
 source tools/setup_environment.bash hardware ~/ros/colcon_ws/install/setup.bash
 ```
 
-- 研究室PCに `fuwa/code-cleanup` がまだないときは、`git switch` と `git branch -u` の２行の代わりに `git switch -c fuwa/code-cleanup --track kazuumi-fuwa/fuwa/code-cleanup`。
-- `git status -sb` に `ahead` や `diverged` が出たら、研究室PCにしかないコミットがある。`git log --oneline kazuumi-fuwa/fuwa/code-cleanup..HEAD` で中身を見るまで reset しない。
+- 研究室PCに `fuwa/develop` がまだないときは、`git switch` と `git branch -u` の２行の代わりに `git switch -c fuwa/develop --track kazuumi-fuwa/fuwa/develop`。
+- `git status -sb` に `ahead` や `diverged` が出たら、研究室PCにしかないコミットがある。`git log --oneline kazuumi-fuwa/fuwa/develop..HEAD` で中身を見るまで reset しない。
 - `??` の未追跡ファイル（実験データ、エディタの一時ファイル）は pull の妨げにならない。
-
-`--fetch`、すくう動き、下の `robot_screens.bash` は `fuwa/fetch-sequence` にある（`fuwa/code-cleanup` を含む）。使うときは上のブランチ名を `fuwa/fetch-sequence` に読み替える。
 
 **画面と事前チェックをまとめて開く**（ロボットへの指令は送らない。次に打つコマンドを表示するだけ）：
 

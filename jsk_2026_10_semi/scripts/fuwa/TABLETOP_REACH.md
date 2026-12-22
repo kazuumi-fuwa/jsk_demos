@@ -4,12 +4,12 @@
 
 ## 最初に：GPU 用 PC へ個人ブランチを取得する
 
-個人リポジトリの `fuwa/code-cleanup` ブランチを使う。GPU 用 PC のリポジトリは `~/fuwa/jsk_demos`。まだ clone していない場合：
+個人リポジトリの `fuwa/develop` ブランチを使う。GPU 用 PC のリポジトリは `~/fuwa/jsk_demos`。まだ clone していない場合：
 
 ```bash
 mkdir -p ~/fuwa
 cd ~/fuwa
-git clone --branch fuwa/code-cleanup https://github.com/kazuumi-fuwa/jsk_demos.git
+git clone --branch fuwa/develop https://github.com/kazuumi-fuwa/jsk_demos.git
 ```
 
 すでに個人リポジトリを同じ名前で clone 済みの場合は、ブランチと変更を確認してから更新する。
@@ -19,8 +19,8 @@ cd ~/fuwa/jsk_demos
 git remote -v
 git branch --show-current
 git status --short
-git switch fuwa/code-cleanup
-git pull --ff-only origin fuwa/code-cleanup
+git switch fuwa/develop
+git pull --ff-only origin fuwa/develop
 ```
 
 ２つ目の例は `origin` の **fetch 先が `kazuumi-fuwa/jsk_demos`** の場合。元の共有リポジトリが `origin` の既存環境では、このまま使わず `git remote -v` で個人リポジトリのリモート名を確認する。未コミットの変更や未追跡ファイルがある場合は、必要なものを保存してから切り替える。`--ff-only` で更新できない場合はエラーを確認し、強制的な上書きはしない。
