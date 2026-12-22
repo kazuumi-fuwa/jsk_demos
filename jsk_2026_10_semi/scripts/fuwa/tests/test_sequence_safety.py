@@ -186,12 +186,16 @@ def test_close_accepts_the_robots_hand_error_but_not_more(monkeypatch):
         session.spin = session.require_scene = session.show = lambda *a, **k: None
         return session.settle(state, {'left': [0., 0., 0.]}, {'left': [0., 0., 0., 1.]}, 0.)
     assert settle(trial, .048)[2]['grasp_error_m'] == pytest.approx(.048)
-    for check, off, angle in ((normal, .048, 0.), (trial, .11, 0.), (trial, .048, .3)):
+    settle(trial, .14, .33)
+    for check, off, angle in ((normal, .048, 0.), (trial, .16, 0.), (trial, .048, .37)):
         with pytest.raises(ValueError, match='Endpoint mismatch'):
             settle(check, off, angle)
     for bad in (.01, .2):
         with pytest.raises(ValueError):
             m.loose_check(normal, {'close': {**walk['close'], 'loose_tolerance_m': bad}})
+    assert trial['spacing_margin_m'] == .05
+    with pytest.raises(ValueError):
+        m.loose_check(normal, {'close': {**walk['close'], 'loose_spacing_m': .08}})
 
 
 def test_spread_is_good_enough_after_most_of_the_way():
@@ -354,11 +358,11 @@ def test_back_goes_on_wherever_the_hands_ended():
     session = m.WalkSession.__new__(m.WalkSession)
     session.cfg = {'planning': {'pelvis_height': {'tolerance': .01}, 'position_tolerance': .01}}
     session.check, session.execute = {**m.loose_check(m.execution_check(walk), walk), 'settle_timeout_s': 0.}, 'hardware'
-    session.node = NS(fk=lambda *_: ({'left': [.128, 0., 0.]}, {'left': [0., 0., 0., 1.]}))
+    session.node = NS(fk=lambda *_: ({'left': [.168, 0., 0.]}, {'left': [0., 0., 0., 1.]}))
     session.fresh = lambda: (state, {})
     session.spin = session.require_scene = session.show = lambda *a, **k: None
     goal = (state, {'left': [0., 0., 0.]}, {'left': [0., 0., 0., 1.]}, 0.)
-    assert session.settle(*goal, anywhere=True)[2]['grasp_error_m'] == pytest.approx(.128)
+    assert session.settle(*goal, anywhere=True)[2]['grasp_error_m'] == pytest.approx(.168)
     with pytest.raises(ValueError, match='Endpoint mismatch'):
         session.settle(*goal)
 

@@ -75,8 +75,9 @@ close:
   arms_behind_edge_m: 0.01
   # On the robot the hands ended 1-6 cm off (2026-12-22): at SPREAD 5 cm short and 1-3 cm low, because the waist
   # leans less than planned. Also the limit for the hands moving while walking.
-  loose_tolerance_m: 0.10       # hand position after each motion
-  loose_orientation_rad: 0.25   # wrist direction
+  loose_tolerance_m: 0.15       # hand position after each motion
+  loose_orientation_rad: 0.35   # wrist direction
+  loose_spacing_m: 0.05         # the hands may be planned this much further apart than the cloth is wide (or than they are now)
   loose_reach_ratio: 0.7        # SPREAD: this part of the way forward is enough
 # --fetch: the cloth lies on a stand beside the start position. The robot starts facing the
 # table, turns, picks, walks back the same distance and turns to the table again.

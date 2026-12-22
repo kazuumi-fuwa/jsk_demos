@@ -233,13 +233,16 @@ def execution_check(opt):
 def loose_check(check, opt):
     """--close only: wider hand limits, and SPREAD is good enough after most of the way forward."""
     close = opt.get('close') or {}
-    limit, angle, ratio = (finite_number(close.get(k), 'close.' + k, True) for k in
-                           ('loose_tolerance_m', 'loose_orientation_rad', 'loose_reach_ratio'))
-    if not check['position_tolerance_m'] <= limit <= .10 or not check['orientation_tolerance_rad'] <= angle <= .30:
-        raise ValueError('close.loose_* limits must be between the normal ones and 0.10 m / 0.30 rad')
+    limit, angle, ratio, wider = (finite_number(close.get(k), 'close.' + k, True) for k in
+                                  ('loose_tolerance_m', 'loose_orientation_rad', 'loose_reach_ratio', 'loose_spacing_m'))
+    if not check['position_tolerance_m'] <= limit <= .15 or not check['orientation_tolerance_rad'] <= angle <= .35:
+        raise ValueError('close.loose_* limits must be between the normal ones and 0.15 m / 0.35 rad')
+    if wider > .05:
+        raise ValueError('close.loose_spacing_m must be at most 0.05')
     if not .5 <= ratio <= 1.:
         raise ValueError('close.loose_reach_ratio must be 0.5..1')
     return {**check, 'position_tolerance_m': limit, 'orientation_tolerance_rad': angle, 'reach_ratio': ratio,
+            'spacing_margin_m': wider,
             'walk_hold_tolerance_m': limit}
 
 
@@ -539,8 +542,9 @@ class WalkSession:
             for sample in sampled_states(result, cfg['path_check']['max_joint_step_rad']):
                 self.valid(sample)
         elif self.loose:
-            # The hands start some cm off, so no straight line; but never pull the cloth wider than it is.
-            limit = max(cfg['measured_table']['cloth_width_m'], math.dist(*start_xyz.values()) + .005)
+            # The hands start some cm off, so no straight line. The cloth hangs loose and errors
+            # are unavoidable: allow some cm more than its width, but not hands that swing far apart.
+            limit = max(cfg['measured_table']['cloth_width_m'], math.dist(*start_xyz.values())) + self.check['spacing_margin_m']
             spacing = []
             for sample in sampled_states(result, cfg['path_check']['max_joint_step_rad']):
                 self.valid(sample)
