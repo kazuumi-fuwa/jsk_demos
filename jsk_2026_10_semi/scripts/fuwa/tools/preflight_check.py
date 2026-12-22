@@ -121,9 +121,15 @@ def wait_publishers(count, spin, seconds, step=.05):
     return n
 
 
-def age_result(age_s, limit_s, what):
+JOINT_FUTURE_S = 0.1    # check_start_state (motion/cloth_reach_checks.py) refuses joint states newer than this
+
+
+def age_result(age_s, limit_s, what, future_s=None):
     if age_s is None:
         return FAIL, f'no {what} received'
+    if future_s is not None and age_s < -future_s:
+        return FAIL, (f'{what} stamp is {-age_s:.2f} s in the FUTURE (limit {future_s}): the clock of the machine that '
+                      'runs the bringup is ahead of this PC; see the clock section of LAB_PROCEDURE.md')
     if abs(age_s) > limit_s:
         return FAIL, f'{what} stamp {age_s:+.2f} s from now (limit {limit_s}); clock sync or use_sim_time?'
     return PASS, f'{what} age {age_s:+.3f} s'
@@ -257,7 +263,7 @@ def ros_checks(report, args, phase, spec, walk):
             wait_publishers(lambda: node.count_publishers('/joint_states'),
                             lambda t: rclpy.spin_once(node, timeout_sec=t), 3.), '/joint_states'))
         report.run('robot', '/joint_states fresh', lambda: age_result(age(msg.header.stamp) if msg else None,
-                                                                      0.5, 'joint state'))
+                                                                      0.5, 'joint state', JOINT_FUTURE_S))
         if msg:
             from g1_spread_cloth import independent_robot_joints
             urdf = spec['planning']['joint_limits_urdf']

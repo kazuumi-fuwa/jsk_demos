@@ -12,6 +12,89 @@
 
 把持は２通りある。手の開閉でつかめない場合は `--grasp-mode attached` を使い、人が布を手に貼り付ける（テープなど）。この場合、つかむ・離す動作はどちらも確認文字列の入力だけで、指は動かさない。
 
+## 当日の手順（まずここだけ見る）
+
+2026-12-22 作成。細かい説明は 0 章以降。**実機ではまだ一度も通していない。**
+
+### 行く前に確かめる
+
+1. 人に聞く：右手は動くか（12/15 のメモでは故障）。吊らずに歩かせてよいか。非常停止の担当がいるか。ロボット側で GEAR Sonic（`deploy.sh`）を起動できる人がいるか。
+2. 研究室 PC で次を実行する（ロボットには何も送らない）。`READY` と `models OK, CUDA True` が出れば合格。
+
+   ```bash
+   ssh leus@desktop-73b2
+   cd ~/fuwa/jsk_demos/jsk_2026_10_semi/scripts/fuwa
+   git status --short          # 何か出たら、ブランチを切り替える前に中身を見る
+   git fetch kazuumi-fuwa      # リモートがなければ 1 章
+   git switch -c fuwa/fetch-sequence --track kazuumi-fuwa/fuwa/fetch-sequence   # 2 回目からは git switch fuwa/fetch-sequence && git pull --ff-only
+   source tools/setup_environment.bash hardware ~/ros/colcon_ws/install/setup.bash
+   python3 tools/preflight_check.py --mode hardware --phase fetch --offline
+   HF_HUB_OFFLINE=1 ~/fuwa/.venv-grounding/bin/python3 -c "
+   import torch, rclpy, cv_bridge
+   from transformers import AutoProcessor, AutoModelForZeroShotObjectDetection as M
+   from sam2.sam2_video_predictor import SAM2VideoPredictor as S
+   d='IDEA-Research/grounding-dino-tiny'; AutoProcessor.from_pretrained(d); M.from_pretrained(d)
+   S.from_pretrained('facebook/sam2.1-hiera-tiny', device='cpu'); print('models OK, CUDA', torch.cuda.is_available())"
+   ```
+
+   URDF がないと出たら、手元の PC の `~/g1_hardware_data` をコピーする。
+3. 持ち物：布（56 cm 角）、机（高さ 0.70 m）、メジャー、布を手に貼るテープ。前半もやるなら、高さ 0.87 m（0.86〜0.88）で天板の下が空いた台と、滑り止め。
+
+### 時計を合わせる（ロボットの電源を入れたら、bringup の前に毎回）
+
+`/joint_states` の時刻は bringup を動かした機械の時計で付く。スクリプトを動かす PC より **0.1 秒を超えて進んでいると、計画・実行の前の検査で止まる**。2026-11-11 の録画では約 0.55 秒進んでいた。bringup もカメラもスクリプトも同じ PC で動かすなら、この作業は要らない。
+
+1. 研究室 PC の時計が正しいか見る。`System clock synchronized: yes` ならよい。
+
+   ```bash
+   timedatectl
+   ```
+2. ずれを測る（読むだけ）。`unitree@192.168.123.164` は bringup かカメラを動かす機械。±0.1 秒以内なら 4 へ。
+
+   ```bash
+   r=$(ssh unitree@192.168.123.164 date +%s.%N); python3 -c "import time; print(f'robot - PC = {$r - time.time():+.2f} s')"
+   ```
+3. ロボット側の時計を PC に合わせる。**bringup と `deploy.sh` を止め、ロボットが立っていない状態で行う**（動作中に時計を飛ばさない）。共用のロボットなので、管理している人に一言伝える。
+
+   ```bash
+   ssh unitree@192.168.123.164
+   sudo -v                                                       # 先にパスワードを済ませる
+   sudo date -s "@$(ssh leus@<研究室PCのIP> date +%s.%N)"        # IP は PC で ip -4 addr（192.168.123.x）
+   exit
+   ```
+
+   もう一度 2 を実行し、±0.1 秒以内になったことを確かめる。電源を入れ直すとまたずれることがある。毎回が面倒なら、管理している人に chrony（PC を時刻の親にする）の設定を頼む。
+4. bringup の後の事前チェックで `/joint_states fresh` が PASS なら終わり。`in the FUTURE` と出たら、bringup を動かしている機械が 2 の相手と違う。
+
+カメラの時刻だけが 0.5 秒以上**古い**ときは、時計ではなく通信の遅れのことがある（同じ録画で最大 1 秒以上）。その場合は時計を触らず、無線なら有線にする、他の重い受信（点群など）を止める。
+
+### 実行
+
+1. 起動する（どれも一度だけ。カメラと bringup をどの機械で動かすかは、いつものやり方に合わせる）。
+
+   ```bash
+   # ロボット側（指を使うときだけ）: cd ~/dfx_inspire_service/build && sudo ./inspire_g1 -k -u
+   # ロボット側（gear_sonic_deploy で）: ./deploy.sh --input-type zmq_manager --zmq-host <PCのIP> real
+   ros2 launch g1_bringup g1_bringup.launch.py network_interface:=<名前> hand_type:=inspire_dfq \
+     use_gear_sonic:=true zmq_host:=0.0.0.0 use_rviz:=false
+   ```
+
+   MoveIt も一緒に起動する。RViz は次のスクリプトが開く。
+2. **後半から始める。** ロボットを机の手前の縁から約 0.96 m に立たせ、PC の画面のある端末で実行する。
+
+   ```bash
+   PART=spread tools/robot_screens.bash
+   ```
+3. 監視役が非常停止を押せることを確かめ、GEAR Sonic を有効にする（コマンドは画面に出る）。Enter で再チェックし、合格したら、表示されたコマンドを別の端末で打つ。順番は **計画だけ → 布なしで `--execute` → 布を手に貼って `--execute`**。`--near-m camera` がうまくいかなければ、メジャーの値に替える。
+4. 右手が動くなら前半へ。先にロボットを動かさず、開いた手のひらに布の端を垂らして指を閉じ、引いても抜けないか試す。**抜けるなら前半はやめ、後半だけにする。**
+5. 台を右 90°・約 0.80 m に置き、布を手前に 16 cm 垂らす。最初は布なしで、回転と歩行だけ試す（布がないと認識の所で止まるので、そこで `stop`）。
+
+   ```bash
+   DEPTH_SCALE=0.001 PART=pick tools/robot_screens.bash
+   ```
+
+   0.001 は、2026-11-11 の録画で床までの距離がカメラの高さとほぼ合うことを確かめた値（1.31 m と約 1.27 m）。
+
 ## 0. 役割と原則
 
 - 操作者（コマンド入力）と監視役（非常停止をすぐ押せる位置）を必ず分ける。
@@ -79,7 +162,7 @@ python3 tools/preflight_check.py --mode hardware --phase safe     # 安全姿勢
 |---|---|
 | 設定 | 設定ファイル・URDF・安全姿勢（URDF の関節範囲内か）・`pick` 設定 |
 | 環境 | `ROS_DOMAIN_ID=164`、`ROS_LOCALHOST_ONLY` 未設定 |
-| ロボット | `/joint_states` の配信元が１つ、新しい、全関節がある、時刻のずれが 0.5 s 以内 |
+| ロボット | `/joint_states` の配信元が１つ、新しい（0.5 s 以内、未来は 0.1 s まで）、全関節がある |
 | MoveIt | `/move_action`、`/execute_trajectory`、各サービス、`gear_sonic_controller` の登録 |
 | Scene | `floor` と台の ID がある。現在の姿勢が衝突していない。`floor`・展開用の机・推定した布の台はスクリプトが最初の Scene 更新（`UPDATE HARDWARE SCENE`）で追加するので、起動直後に無いのは WARN（`safe` では安全姿勢の検査に入らない、という警告）。手で置く台（`pick.surface_object_id`）が無いのは FAIL |
 | 制御 | 安全姿勢用の腕アクション、両手のアクション（hands のときは必須）、`/cmd_vel` の購読者（歩行するとき） |

@@ -155,6 +155,9 @@ def test_preflight_joint_and_stream_checks():
     assert pf.age_result(None, .5, 'x')[0] == pf.FAIL
     assert pf.age_result(3.0, .5, 'x')[0] == pf.FAIL
     assert pf.age_result(.1, .5, 'x')[0] == pf.PASS
+    # the run itself refuses joint states more than 0.1 s in the future: no READY for those
+    assert pf.age_result(-.3, .5, 'x', pf.JOINT_FUTURE_S)[0] == pf.FAIL
+    assert pf.age_result(-.05, .5, 'x', pf.JOINT_FUTURE_S)[0] == pf.PASS
     assert pf.depth_format_result('16UC1; compressedDepth png')[0] == pf.PASS
     assert pf.depth_format_result('16UC1; compressedDepth rvl')[0] == pf.FAIL
     assert pf.depth_format_result('rgb8; jpeg')[0] == pf.FAIL
