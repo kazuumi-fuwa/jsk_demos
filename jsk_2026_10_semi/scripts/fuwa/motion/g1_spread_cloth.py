@@ -491,6 +491,8 @@ def run_ros(cfg, targets, return_pose=None, execute=None, controllers=None, loca
             if not asks_safe and typed_safe(): raise SafeRequested()
             discard_typeahead()
             what = describe(self.stage)
+            notice, self.notice = getattr(self, 'notice', ''), ''
+            if notice: print(notice, flush=True)
             print(f'\n>>> {self.stage}{": " + what if what else ""}\n    [{phrase}]\n'
                   f"    Check RViz. Type '{short(phrase)}' to go on, anything else cancels:", flush=True)
             while rclpy.ok():

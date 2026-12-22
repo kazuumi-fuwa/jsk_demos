@@ -349,6 +349,21 @@ def correction_distance(text, nominal):
     return round(value - nominal, 4)
 
 
+MOVE_TABLE = {
+    'SPREAD': '机をロボットの方へ寄せてください。目安は腰の中心から机の縁まで 15〜20 cm。ロボットに当てないこと。',
+    'BACK': '机をロボットから離してください。腰の中心から机の縁まで 70 cm 以上。上げた手に当てないこと。',
+}
+
+
+def table_notice(seq, label):
+    """--no-walk: the operator moves the table instead of the robot walking. '' where there is nothing to move."""
+    if not seq.get('no_walk') or seq.get('no_cloth') or label not in MOVE_TABLE:
+        return ''
+    return (f'\n*** 机を動かす所です ***\n    {MOVE_TABLE[label]}\n'
+            '    プログラムは机の動きを見ていません。動かし終わって、人が離れてから go を打ってください。'
+            '（机を使わない練習なら、そのまま go）')
+
+
 class WalkSession:
     """One ROS session: plan, review, execute and check stationary arm stages."""
 
@@ -464,6 +479,7 @@ class WalkSession:
             node.publish(label, self.reviewed)
             self.record(**row, executed=False, grasp_pelvis_m=expected)
             return predicted, waist
+        node.notice = table_notice(cfg.get('sequence') or {}, label)      # shown right above the question
         try:
             execute_reviewed_segments(label, [result], node.publish, node.confirm,
                                       node.revalidate, self.start_from_here if self.loose else node.execute_plan,

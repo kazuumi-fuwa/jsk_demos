@@ -361,3 +361,11 @@ def test_back_goes_on_wherever_the_hands_ended():
     assert session.settle(*goal, anywhere=True)[2]['grasp_error_m'] == pytest.approx(.128)
     with pytest.raises(ValueError, match='Endpoint mismatch'):
         session.settle(*goal)
+
+
+def test_table_notice_only_where_the_operator_moves_the_table():
+    from g1_measured_spread import table_notice
+    seq = {'no_walk': True}
+    assert '寄せて' in table_notice(seq, 'SPREAD') and '離して' in table_notice(seq, 'BACK')
+    assert not any(table_notice(seq, label) for label in ('PREPARE', 'LOWER', 'RAISE'))
+    assert table_notice({}, 'SPREAD') == '' and table_notice({**seq, 'no_cloth': True}, 'BACK') == ''
