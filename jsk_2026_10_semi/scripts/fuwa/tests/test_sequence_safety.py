@@ -161,6 +161,7 @@ def test_preflight_joint_and_stream_checks():
     assert pf.joint_result(['a'], ['a'], ['h'], True)[0] == pf.FAIL
     assert pf.joint_result(['a'], ['a'], ['h'], False)[0] == pf.WARN
     assert pf.publisher_result(2, '/joint_states')[0] == pf.WARN
+    assert pf.publisher_result(2, '/joint_states', 2)[0] == pf.PASS      # the robot: broadcaster + gear_sonic_controller
     assert pf.publisher_result(0, '/joint_states')[0] == pf.FAIL
     assert pf.age_result(None, .5, 'x')[0] == pf.FAIL
     assert pf.age_result(3.0, .5, 'x')[0] == pf.FAIL

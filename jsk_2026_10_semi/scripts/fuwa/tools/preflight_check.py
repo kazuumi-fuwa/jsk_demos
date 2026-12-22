@@ -76,12 +76,12 @@ def joint_result(names, required, hands, hands_required):
     return PASS, f'{len(names)} joints'
 
 
-def publisher_result(count, topic):
+def publisher_result(count, topic, expected=1):
     if count == 0:
         return FAIL, f'no publisher on {topic}'
-    if count > 1:
+    if count > expected:
         return WARN, f'{count} publishers on {topic} (rosbag or mock mixed in?)'
-    return PASS, '1 publisher'
+    return PASS, f'{count} publisher{"s" if count > 1 else ""}'
 
 
 def scene_objects_result(ids, required, created_by_sequence, phase):
@@ -261,13 +261,21 @@ def ros_checks(report, args, phase, spec, walk):
 
     try:
         # -- joint states
-        node.create_subscription(JointState, '/joint_states', lambda m: latest.setdefault('joints', m),
-                                 qos_profile_sensor_data)
+        # On the robot two nodes publish: all real joints, and gear_sonic_controller the pelvis height alone.
+        names = {}
+
+        def on_joints(m):
+            latest.setdefault('joints', m)
+            names.update(dict.fromkeys(m.name, age(m.header.stamp)))
+        node.create_subscription(JointState, '/joint_states', on_joints, qos_profile_sensor_data)
         msg = wait_for('joints', 3.)
+        end = time.monotonic() + 1.
+        while time.monotonic() < end:
+            rclpy.spin_once(node, timeout_sec=.05)
         report.run('robot', '/joint_states publishers', lambda: publisher_result(
             wait_publishers(lambda: node.count_publishers('/joint_states'),
-                            lambda t: rclpy.spin_once(node, timeout_sec=t), 3.), '/joint_states'))
-        report.run('robot', '/joint_states fresh', lambda: age_result(age(msg.header.stamp) if msg else None,
+                            lambda t: rclpy.spin_once(node, timeout_sec=t), 3.), '/joint_states', 2 if hardware else 1))
+        report.run('robot', '/joint_states fresh', lambda: age_result(max(names.values(), key=abs) if names else None,
                                                                       0.5, 'joint state', JOINT_FUTURE_S))
         if msg:
             from g1_spread_cloth import independent_robot_joints
@@ -277,7 +285,7 @@ def ros_checks(report, args, phase, spec, walk):
             except Exception:
                 required = JOINTS
             hands = HAND_JOINTS['right'] + HAND_JOINTS['left']
-            report.run('robot', 'joint names', lambda: joint_result(list(msg.name), required, hands, hands_needed))
+            report.run('robot', 'joint names', lambda: joint_result(list(names), required, hands, hands_needed))
 
         # -- MoveIt
         if need['planning'] or phase == 'safe':
