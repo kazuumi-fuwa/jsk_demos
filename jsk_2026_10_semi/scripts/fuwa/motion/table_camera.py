@@ -131,7 +131,7 @@ def rest_distance(at_checkpoint, checkpoint_m, nominal):
     return round(measured - nominal, 4)
 
 
-def measure_start(table, topic_timeout_s=10.):
+def measure_start(table, topic_timeout_s=40.):
     """--near-m camera: one estimate before the sequence starts, on its own short-lived node."""
     import rclpy
     from rclpy.qos import qos_profile_sensor_data
@@ -149,6 +149,12 @@ def measure_start(table, topic_timeout_s=10.):
         while time.monotonic() < end and not (reader.source.messages and reader.source.info is not None
                                                 and clock_of(node).ahead_ns is not None):
             rclpy.spin_once(node, timeout_sec=.1)
+        # On the robot's network the connection itself can take many seconds.
+        waited = [name for name, there in (('depth image', reader.source.messages), ('camera_info', reader.source.info),
+                                           ('/joint_states', clock_of(node).ahead_ns is not None)) if not there]
+        if waited:
+            return {'near_m': None, 'offer': False,
+                    'text': f'no estimate (nothing received in {topic_timeout_s:.0f} s: {", ".join(waited)})'}
         return reader.latest(table['initial_near_m'], 2.)
     finally:
         node.destroy_node()

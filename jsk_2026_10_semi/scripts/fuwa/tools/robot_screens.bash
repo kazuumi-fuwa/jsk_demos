@@ -33,7 +33,10 @@ setup="${FUWA_WORKSPACE_SETUP:-$HOME/ros/colcon_ws/install/setup.bash}"
 if [[ ! -f "$setup" && "$mode" == simulation ]]; then setup="$HOME/semi_ws/install/setup.bash"; fi
 source tools/setup_environment.bash "$where" "$setup"
 echo "Looking for MoveIt in domain $ROS_DOMAIN_ID ..."
-nodes="$(timeout 20 ros2 node list --no-daemon --spin-time 4 2>/dev/null || true)"
+for wait_s in 4 10 20; do      # discovery on the robot's network can be slow
+    nodes="$(timeout 40 ros2 node list --no-daemon --spin-time "$wait_s" 2>/dev/null || true)"
+    if grep -qx /move_group <<<"$nodes"; then break; fi
+done
 if ! grep -qx /move_group <<<"$nodes"; then
     echo "MoveIt (/move_group) is not running in domain $ROS_DOMAIN_ID. Start the bringup and MoveIt first." >&2
     exit 1
