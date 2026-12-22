@@ -1,6 +1,7 @@
 """Offline tests: CLI refusals, recovery menu, preflight decisions (no ROS graph)."""
 from argparse import Namespace
 from pathlib import Path
+import math
 import sys
 
 import pytest
@@ -159,6 +160,38 @@ def test_close_flow_has_no_long_walk_and_ends_at_the_same_place():
     for bad in (.12, .7, float('nan')):
         with pytest.raises(ValueError):
             close_flow(walk, bad)
+
+
+def test_no_cloth_accepts_the_robots_hand_error_but_not_more(monkeypatch):
+    """4.8 cm (measured on the robot) passes with --no-cloth only; the wrist direction limit stays."""
+    from types import SimpleNamespace as NS
+    import g1_measured_spread as m
+    from g1_spread_cloth import ARMS, PELVIS, WAIST
+    walk = yaml.safe_load((ROOT / 'config/spread_walk.yaml').read_text())
+    normal = m.execution_check(walk)
+    trial = m.no_cloth_check(normal, walk)
+    assert normal['position_tolerance_m'] == .02
+    assert {k: v for k, v in trial.items() if k != 'position_tolerance_m'} == \
+        {k: v for k, v in normal.items() if k != 'position_tolerance_m'}
+    names = [*ARMS, *WAIST, PELVIS]
+    state = NS(joint_state=NS(name=names, position=[0.] * len(names)))
+
+    def settle(check, off, angle=0.):
+        q = [math.sin(angle / 2), 0., 0., math.cos(angle / 2)]
+        session = m.WalkSession.__new__(m.WalkSession)
+        session.cfg = {'planning': {'pelvis_height': {'tolerance': .01}, 'position_tolerance': .01}}
+        session.check, session.execute = {**check, 'settle_timeout_s': 0.}, 'hardware'
+        session.node = NS(fk=lambda *_: ({'left': [off, 0., 0.]}, {'left': q}))
+        session.fresh = lambda: (state, {})
+        session.spin = session.require_scene = session.show = lambda *a, **k: None
+        return session.settle(state, {'left': [0., 0., 0.]}, {'left': [0., 0., 0., 1.]}, 0.)
+    assert settle(trial, .048)[2]['grasp_error_m'] == pytest.approx(.048)
+    for check, off, angle in ((normal, .048, 0.), (trial, .09, 0.), (trial, .048, .2)):
+        with pytest.raises(ValueError, match='Endpoint mismatch'):
+            settle(check, off, angle)
+    for bad in (.01, .2):
+        with pytest.raises(ValueError):
+            m.no_cloth_check(normal, {'close': {'no_cloth_tolerance_m': bad}})
 
 
 def test_preflight_what_a_phase_does_not_need_only_warns():

@@ -230,6 +230,14 @@ def execution_check(opt):
     return out
 
 
+def no_cloth_check(check, opt):
+    """--no-cloth only: the same checks with a wider hand position limit."""
+    limit = finite_number((opt.get('close') or {}).get('no_cloth_tolerance_m'), 'close.no_cloth_tolerance_m', True)
+    if not check['position_tolerance_m'] <= limit <= .10:
+        raise ValueError('close.no_cloth_tolerance_m must be between the normal tolerance and 0.10 m')
+    return {**check, 'position_tolerance_m': limit}
+
+
 def joint_values(state):
     return dict(zip(state.joint_state.name, state.joint_state.position))
 
@@ -328,6 +336,9 @@ class WalkSession:
         self.cfg, self.node, self.opt, self.execute = cfg, node, opt, execute
         self.mode = cfg.get('walk_scene')
         self.check = execution_check(opt)
+        self.no_cloth = bool((cfg.get('sequence') or {}).get('no_cloth'))
+        if self.no_cloth:      # trial of the arm motion: GEAR Sonic was seen to stop 5 cm short
+            self.check = no_cloth_check(self.check, opt)
         self.client = node.create_client(GetStateValidity, '/check_state_validity')
         if not self.client.wait_for_service(timeout_sec=5.):
             raise RuntimeError('State validity unavailable')
@@ -382,6 +393,8 @@ class WalkSession:
         if joints is None:
             target = stationary_target(self.opt, name, cfg['measured_table']['near_edge_distance_m'])
             joints, goals = self.solve(joint_values(state), target)
+        if self.no_cloth:
+            goals = None       # nothing between the hands: no straight line or spacing to keep, collisions only
         attempts = int(self.opt.get('planning_attempts', 1))
         if label == 'PREPARE':     # empty hands, perhaps hanging beside the table's edge: a path is harder to find
             attempts *= 4
@@ -816,7 +829,7 @@ def run_retreat(session, state, waist):
     step = r['walk_back']
     back = finite_number(step.get('back_to_m'), 'return.walk_back.back_to_m', True)
     window = stop_window(step)
-    if session.execute:
+    if session.execute and not cfg.get('sequence', {}).get('no_cloth'):
         if cfg.get('sequence', {}).get('grasp_mode') == 'attached':
             print('=== RELEASE: detach the cloth from both hands. '
                   'The cloth must lie free on the table. ===', flush=True)
@@ -1004,18 +1017,18 @@ def sequence_steps(session, state, waist, opt, seq, remember):
                 seed = dict.fromkeys(GROUPS['left_arm'] + GROUPS['right_arm'], 0.)
             joints, goals = session.solve(seed, target, points=lift_points(session, step['name']))
         # Empty hands need not move in a straight line (hanging arms cannot); collisions are still checked.
-        empty = bool(seq.get('handover')) and step['name'] == 'PREPARE'
+        empty = session.no_cloth or bool(seq.get('handover')) and step['name'] == 'PREPARE'
         if empty:
             goals = None
         state, waist = session.stage(step['name'], state, waist, joints=joints, goals=goals)
         remember(step['name'], free=empty)
         if step['name'] == 'LOWER':
             session.check_after_lower(state)
-        if step['name'] == 'PREPARE' and seq.get('handover'):
+        if step['name'] == 'PREPARE' and seq.get('handover') and not session.no_cloth:
             # Spread phase on its own: the operator gives the cloth at PREPARE.
             from cloth_pick_stages import grasp_cloth
             state, waist = grasp_cloth(session, state, waist, seq['pick_config'], label='HANDOVER')
-    print('SPREAD complete. Cloth held at the final pose.', flush=True)
+    print('SPREAD complete. ' + ('Hands (no cloth)' if session.no_cloth else 'Cloth held') + ' at the final pose.', flush=True)
     state, waist = run_retreat(session, state, waist)
     run_safe_pose(session, state)
     return 'SEQUENCE complete'

@@ -73,6 +73,7 @@ close:
   near_m: 0.39                 # pelvis to the near edge where the robot is placed
   near_tolerance_m: 0.03
   arms_behind_edge_m: 0.01
+  no_cloth_tolerance_m: 0.08   # --no-cloth only: hand position after each motion (4.8 cm off on the robot, 2026-12-22)
 # --fetch: the cloth lies on a stand beside the start position. The robot starts facing the
 # table, turns, picks, walks back the same distance and turns to the table again.
 # PROVISIONAL: layout is a sketch and turning has not been run on the robot.
