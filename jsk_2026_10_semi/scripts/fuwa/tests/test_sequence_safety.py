@@ -342,3 +342,12 @@ def test_safe_pose_notes_the_table_but_refuses_other_contacts():
     contacts(('table', 'left_hand'), ('torso', 'left_hand'))
     with pytest.raises(ValueError):
         pose.check_path(here, may_touch=('table',))
+
+
+def test_back_accepts_where_the_robot_really_ended():
+    from g1_measured_spread import came_back
+    start = {'left': [.546, .27, .15], 'right': [.546, -.27, .15]}
+    real = {'left': [.369, .273, .219], 'right': [.372, -.284, .184]}      # measured 2026-12-22, table top at -0.10
+    assert came_back(start, real, -.10)
+    assert not came_back(start, {**real, 'left': [.50, .27, .22]}, -.10)   # one hand still over the table
+    assert not came_back(start, {**real, 'left': [.37, .27, -.02]}, -.10)  # too low

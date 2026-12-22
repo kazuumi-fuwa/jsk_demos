@@ -254,6 +254,11 @@ def reached_far_enough(start, expected, actual, ratio, limit):
     return True
 
 
+def came_back(start, actual, table_top_z, back=.10, above=.10):
+    """After BACK (hands empty): both hands came towards the body and are well above the table top."""
+    return all(start[s][0] - actual[s][0] >= back and actual[s][2] - table_top_z >= above for s in actual)
+
+
 def joint_values(state):
     return dict(zip(state.joint_state.name, state.joint_state.position))
 
@@ -474,9 +479,10 @@ class WalkSession:
                   'posture; type go soon after it is shown.', flush=True)
             state, waist = self.fresh()
             return self.stage(name, state, waist, joints=joints, goals=goals, label=label, retries=retries - 1)
-        hold = self.opt['finish_s'] if name == 'SPREAD' and not self.no_cloth else .25
+        hold = self.opt['finish_s'] if name == 'BACK' or name == 'SPREAD' and not self.no_cloth else .25
         state, waist, errors = self.settle(predicted, expected, expected_q, hold,
-                                           start_xyz if self.loose and name == 'SPREAD' else None)
+                                           start_xyz if self.loose and name == 'SPREAD' else None,
+                                           start_xyz if self.loose and name == 'BACK' else None)
         self.record(**row, executed=True, **errors)
         return state, waist
 
@@ -515,7 +521,7 @@ class WalkSession:
         self.valid(state)
         return state, waist
 
-    def settle(self, predicted, expected, expected_q, hold, reach_from=None):
+    def settle(self, predicted, expected, expected_q, hold, reach_from=None, back_from=None):
         """Simulation: strict joint and FK endpoint. Hardware: wrist poses with a settle window."""
         import time
         from g1_spread_cloth import ARMS, WAIST, PELVIS
@@ -539,6 +545,11 @@ class WalkSession:
                     reach_from is not None and
                     reached_far_enough(reach_from, expected, xyz, c['reach_ratio'], c['position_tolerance_m']))
                 ok = near_enough and errors['wrist_angle_error_rad'] <= c['orientation_tolerance_rad']
+                if back_from is not None and not ok:
+                    # GEAR Sonic does not bring raised hands this close to the body (13 cm off, 2026-12-22). The safe
+                    # pose comes next and checks collisions from the posture really reached.
+                    t = cfg['measured_table']
+                    ok = came_back(back_from, xyz, t['table_height_m'] - t['pelvis_height_m'])
             else:
                 ok = (errors['joint_error_rad'] <= .03 and
                       errors['grasp_error_m'] <= cfg['planning']['position_tolerance'])
