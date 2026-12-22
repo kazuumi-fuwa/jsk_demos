@@ -14,7 +14,8 @@
 set -eo pipefail
 cd "$(dirname "$0")/.."
 source tools/setup_environment.bash local "${FUWA_WORKSPACE_SETUP:-$HOME/semi_ws/install/setup.bash}"
-if timeout 20 ros2 node list --no-daemon --spin-time 2 2>/dev/null | grep -qx /move_group; then
+nodes="$(timeout 20 ros2 node list --no-daemon --spin-time 4 2>/dev/null || true)"
+if grep -qx /move_group <<<"$nodes"; then
     echo "Another MoveIt is already running in the simulation domain $ROS_DOMAIN_ID; stop it first." >&2
     exit 1
 fi

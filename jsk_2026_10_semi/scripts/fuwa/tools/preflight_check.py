@@ -7,6 +7,7 @@ right before each phase, in the same environment as the run itself:
   python3 tools/preflight_check.py --mode hardware --phase pick   [--grasp-mode attached]
   python3 tools/preflight_check.py --mode hardware --phase spread
   python3 tools/preflight_check.py --mode hardware --phase full
+  python3 tools/preflight_check.py --mode hardware --phase fetch    # --fetch: the cloth is not in view yet
   python3 tools/preflight_check.py --mode hardware --phase safe
   python3 tools/preflight_check.py --mode hardware --phase pick --offline   # configs only, no ROS
 
@@ -29,7 +30,7 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'motion'))
 
-PHASES = ('pick', 'spread', 'full', 'safe')
+PHASES = ('pick', 'spread', 'full', 'fetch', 'safe')
 PASS, WARN, FAIL, SKIP = 'PASS', 'WARN', 'FAIL', 'SKIP'
 CAMERA = {
     'color': '/head_camera/d435/color/image_raw/compressed',
@@ -44,10 +45,10 @@ HAND_ACTIONS = ('/right_hand_controller/follow_joint_trajectory', '/left_hand_co
 def needs(phase):
     """Which groups of checks a phase requires."""
     return {
-        'perception': phase in ('pick', 'full'),
-        'walk': phase in ('spread', 'full'),
-        'planning': phase in ('pick', 'spread', 'full'),
-        'pick_config': phase in ('pick', 'full'),
+        'perception': phase in ('pick', 'full', 'fetch'),
+        'walk': phase in ('spread', 'full', 'fetch'),
+        'planning': phase in ('pick', 'spread', 'full', 'fetch'),
+        'pick_config': phase in ('pick', 'full', 'fetch'),
     }
 
 
@@ -155,6 +156,13 @@ def corners_result(points, frame, spec, walk):
                  f'spacing {spacing:.3f} m'
 
 
+def unseen_cloth_result(publishers):
+    """--fetch starts facing the table: the cloth is seen only after the turn, but its detection must run."""
+    if not publishers:
+        return FAIL, 'nobody publishes /cloth/corners_3d: start the perception'
+    return WARN, 'cloth not in view (normal before the turn of --fetch)'
+
+
 def summarize(results):
     counts = {s: sum(r['status'] == s for r in results) for s in (PASS, WARN, FAIL, SKIP)}
     return counts, counts[FAIL] == 0
@@ -225,7 +233,7 @@ def ros_checks(report, args, phase, spec, walk):
     need = needs(phase)
     hardware = args.mode == 'hardware'
     controller = 'gear_sonic_controller' if hardware else 'upper_body_controller'
-    hands_needed = phase in ('pick', 'full') and (args.grasp_mode or 'hands') == 'hands' and hardware
+    hands_needed = phase in ('pick', 'full', 'fetch') and (args.grasp_mode or 'hands') == 'hands' and hardware
 
     rclpy.init()
     node = rclpy.create_node('fuwa_preflight_check')
@@ -375,9 +383,13 @@ def ros_checks(report, args, phase, spec, walk):
                     return FAIL, f'no TF pelvis <- {info.header.frame_id}'
                 report.run('camera', 'TF camera -> pelvis', tf)
             corners = wait_for('corners', 5.)
-            report.run('perception', '/cloth/corners_3d fresh', lambda: age_result(
-                age(corners.header.stamp) if corners else None, 1.0, 'corners (perception nodes running?)'))
-            if corners:
+            if phase == 'fetch' and not corners:
+                report.run('perception', '/cloth/corners_3d', lambda: unseen_cloth_result(
+                    node.count_publishers('/cloth/corners_3d')))
+            else:
+                report.run('perception', '/cloth/corners_3d fresh', lambda: age_result(
+                    age(corners.header.stamp) if corners else None, 1.0, 'corners (perception nodes running?)'))
+            if corners and phase != 'fetch':      # may be anything blue on the way; the run checks it at the stand
                 report.run('perception', 'corners -> grasp points', lambda: corners_result(
                     [(q.x, q.y, q.z) for q in corners.polygon.points], corners.header.frame_id, spec, walk))
     finally:

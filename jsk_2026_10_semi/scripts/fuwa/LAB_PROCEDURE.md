@@ -41,6 +41,17 @@ source tools/setup_environment.bash hardware ~/ros/colcon_ws/install/setup.bash
 - `git status -sb` に `ahead` や `diverged` が出たら、研究室PCにしかないコミットがある。`git log --oneline kazuumi-fuwa/fuwa/code-cleanup..HEAD` で中身を見るまで reset しない。
 - `??` の未追跡ファイル（実験データ、エディタの一時ファイル）は pull の妨げにならない。
 
+`--fetch`、すくう動き、下の `robot_screens.bash` は `fuwa/fetch-sequence` にある（`fuwa/code-cleanup` を含む）。使うときは上のブランチ名を `fuwa/fetch-sequence` に読み替える。
+
+**画面と事前チェックをまとめて開く**（ロボットへの指令は送らない。次に打つコマンドを表示するだけ）：
+
+```bash
+DEPTH_SCALE=<値> tools/robot_screens.bash     # RViz・認識・監視画面を開き、事前チェックをする
+PART=pick tools/robot_screens.bash            # 前半だけ / PART=spread は後半だけ（布の認識は使わない）
+```
+
+bringup と MoveIt（下の 1）は先に起動しておく。画面のある端末で実行し（ssh だけでは窓が開かない）、表示されたコマンドは別の端末で打つ。`DEPTH_SCALE` を省くと認識は起動しない（別に起動済みのとき）。Ctrl+C か `q` で、このスクリプトが開いたものだけを閉じる。
+
 別端末で起動しておくもの（[SPREAD_EXPERIMENT.md](SPREAD_EXPERIMENT.md) の２章と同じ）：
 
 1. GEAR Sonic 有効の実機 bringup と MoveIt（`use_gear_sonic:=true`）、MoveIt の RViz
@@ -58,6 +69,7 @@ source tools/setup_environment.bash hardware ~/ros/colcon_ws/install/setup.bash
 python3 tools/preflight_check.py --mode hardware --phase pick     # A（attached なら --grasp-mode attached）
 python3 tools/preflight_check.py --mode hardware --phase spread   # B
 python3 tools/preflight_check.py --mode hardware --phase full     # C
+python3 tools/preflight_check.py --mode hardware --phase fetch    # C の --fetch（開始時に布が見えないのは警告だけ）
 python3 tools/preflight_check.py --mode hardware --phase safe     # 安全姿勢だけ使うとき
 ```
 

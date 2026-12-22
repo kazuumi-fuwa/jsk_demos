@@ -141,6 +141,8 @@ def test_no_terminal_means_hold(tmp_path):
 def test_preflight_phase_needs():
     assert pf.needs('pick')['perception'] and not pf.needs('pick')['walk']
     assert pf.needs('spread')['walk'] and not pf.needs('spread')['perception']
+    assert pf.needs('fetch') == pf.needs('full')
+    assert pf.unseen_cloth_result(0)[0] == pf.FAIL and pf.unseen_cloth_result(1)[0] == pf.WARN
     assert not pf.needs('safe')['planning']
 
 
