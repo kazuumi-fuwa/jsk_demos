@@ -55,9 +55,10 @@ def close_flow(walk_opt, near_m=None, no_walk=False):
     final = float(opt['initial_near_m']) - sum(s.get('advance_m', 0.) for s in opt['sequence'])
     if not all(map(math.isfinite, (near, behind, tolerance))) or not final + .05 <= near <= .60 or not 0 < tolerance <= .05:
         raise ValueError(f'close.near_m must be {final + .05:.2f}..0.60 m and close.near_tolerance_m at most 0.05 m')
-    opt['sequence'] = [s for s in opt['sequence'] if s['name'] != 'APPROACH']
+    # LIFT only clears the table's edge during APPROACH; here the cloth already hangs in front of it.
+    opt['sequence'] = [s for s in opt['sequence'] if s['name'] not in ('LIFT', 'APPROACH')]
     for step in opt['sequence']:
-        if step['name'] in ('PREPARE', 'LIFT', 'LOWER'):
+        if step['name'] in ('PREPARE', 'LOWER'):
             step['target'][0] = round(near - behind, 4)
         elif step['name'] == 'DRAW':
             step['advance_m'] = round(near - final, 4)

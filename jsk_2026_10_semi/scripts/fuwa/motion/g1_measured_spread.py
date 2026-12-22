@@ -383,6 +383,8 @@ class WalkSession:
             target = stationary_target(self.opt, name, cfg['measured_table']['near_edge_distance_m'])
             joints, goals = self.solve(joint_values(state), target)
         attempts = int(self.opt.get('planning_attempts', 1))
+        if label == 'PREPARE':     # empty hands, perhaps hanging beside the table's edge: a path is harder to find
+            attempts *= 4
         for attempt in range(1, attempts + 1):
             # OMPL is stochastic: a rejected path is discarded and planned again.
             # Nothing is executed until a path passes every check.
@@ -834,9 +836,9 @@ def run_retreat(session, state, waist):
     if cfg['sequence'].get('no_walk'):
         # The feet stay: draw the raised hands back over the cloth to where they held it.
         from cloth_pick_stages import lift_points
-        target = stationary_target(opt, 'LIFT', opt['initial_near_m'])
-        # 8 cm further back, so that the straight move down to the safe pose clears the table.
-        points = {side: [xyz[0] - .08, *xyz[1:]] for side, xyz in lift_points(session).items()}
+        target = stationary_target(opt, 'PREPARE', opt['initial_near_m'])
+        # Further back and higher, so that the straight move down to the safe pose clears the table.
+        points = {side: [x - .08, y, z + .13] for side, (x, y, z) in lift_points(session, 'PREPARE').items()}
         joints, _ = session.solve(joint_values(state), target, points=points)
         state, waist = session.stage('BACK', state, waist, joints=joints)      # no cloth: collisions only
         print('RETREAT complete. Hands are raised in front of the robot; it has not walked.', flush=True)
@@ -996,9 +998,17 @@ def sequence_steps(session, state, waist, opt, seq, remember):
             # Nothing to do with the table yet: always in front of the robot, however far the table is.
             from cloth_pick_stages import lift_points
             target = stationary_target(opt, step['name'], opt['initial_near_m'])
-            joints, goals = session.solve(joint_values(state), target, points=lift_points(session, step['name']))
+            seed = joint_values(state)
+            if step['name'] == 'PREPARE':      # the same elbows whatever the arms did before: later steps depend on it
+                from joint_pose import GROUPS
+                seed = dict.fromkeys(GROUPS['left_arm'] + GROUPS['right_arm'], 0.)
+            joints, goals = session.solve(seed, target, points=lift_points(session, step['name']))
+        # Empty hands need not move in a straight line (hanging arms cannot); collisions are still checked.
+        empty = bool(seq.get('handover')) and step['name'] == 'PREPARE'
+        if empty:
+            goals = None
         state, waist = session.stage(step['name'], state, waist, joints=joints, goals=goals)
-        remember(step['name'])
+        remember(step['name'], free=empty)
         if step['name'] == 'LOWER':
             session.check_after_lower(state)
         if step['name'] == 'PREPARE' and seq.get('handover'):
