@@ -19,18 +19,20 @@
 | 順 | やること | 進んでよい条件 |
 |---|---|---|
 | 0 | 行く前：右手・吊り・担当者を聞く、研究室 PC で確認コマンド、持ち物 | `READY` と `models OK, CUDA True` |
-| 1 | ロボット側の `deploy.sh` と、PC の bringup を起動 | エラーなく立ち上がる |
+| 1 | **ロボットを吊った状態で**、ロボット側のサービスを起動（歩行制御・ハンド・bringup・カメラが全部起動する） | ログにエラーがない |
+| 1.5 | ロボットと PC の時計のずれを測る（下の「時計のずれ」） | ±0.1 秒以内 |
 | 2 | 机の手前 0.96 m に立たせ、`PART=spread tools/robot_screens.bash` | 画面が開く |
 | 3 | 非常停止の担当を確認 → GEAR Sonic を有効化 → Enter で再チェック | 事前チェックが合格 |
 | 4 | 後半：計画だけ → 布なしで `--execute` → 布を貼って `--execute` | 1 つずつ、問題がなければ次へ |
-| 5 | 右手が動くなら、手で布を握らせて引いてみる | 抜けない（抜けるなら、ここで終わり） |
+| 5 | 右手が動くなら、手で布を握らせて引いてみる | 抜けない（抜けるなら、前半はやめる） |
 | 6 | 前半：`DEPTH_SCALE=0.001 PART=pick tools/robot_screens.bash`。布なしで回転と歩行 → 布あり | 同じ順で 1 つずつ |
+| 終わり | **ロボットを吊って支えてから**、サービスを止める | 止めた瞬間に全身の力が抜ける |
 
 どの段階でも、`go` などの単語を打つまで次の動きには進まない。おかしければ、それ以外を入力して止める。危ないときは非常停止。
 
 ### 行く前に確かめる
 
-1. 人に聞く：右手は動くか（12/15 のメモでは故障）。吊らずに歩かせてよいか。非常停止の担当がいるか。ロボット側で GEAR Sonic（`deploy.sh`）を起動できる人がいるか。
+1. 人に聞く：右手は動くか（12/15 のメモでは故障）。吊らずに歩かせてよいか。非常停止の担当がいるか。吊り具を使えるか（起動・停止のときに必要）。
 2. 研究室 PC で次を実行する（ロボットには何も送らない）。`READY` と `models OK, CUDA True` が出れば合格。
 
    ```bash
@@ -54,16 +56,22 @@
 
 ### 実行
 
-1. 起動する（どれも一度だけ。カメラと bringup をどの機械で動かすかは、いつものやり方に合わせる）。
+1. **ロボットを吊った状態で**、ロボット側のサービスを起動する。これ 1 つで GEAR Sonic（`deploy.sh`）、ハンド、bringup（MoveIt を含む）、頭カメラが起動する（g1_ros の README の systemd の章）。
 
    ```bash
-   # ロボット側（指を使うときだけ）: cd ~/dfx_inspire_service/build && sudo ./inspire_g1 -k -u
-   # ロボット側（gear_sonic_deploy で）: ./deploy.sh --input-type zmq_manager --zmq-host <PCのIP> real
-   ros2 launch g1_bringup g1_bringup.launch.py network_interface:=<名前> hand_type:=inspire_dfq \
-     use_gear_sonic:=true zmq_host:=0.0.0.0 use_rviz:=false
+   ssh unitree@192.168.123.164
+   systemctl is-active ros2-g1-gear-sonic-bringup gear-sonic inspire-g1    # もう active なら起動しない
+   sudo systemctl start ros2-g1-gear-sonic-bringup
+   journalctl -u ros2-g1-gear-sonic-bringup -f                             # 見終わったら Ctrl+C（サービスは止まらない）
    ```
 
-   MoveIt も一緒に起動する。RViz は次のスクリプトが開く。
+   **研究室 PC では bringup を起動しない**（二重になる）。RViz は次のスクリプトが開く。サービスがロボットに入っていないときだけ、g1_ros の README の「Real robot」のとおり手で起動する。
+
+   **止めるとき：必ず先にロボットを吊って支える。** bringup を止めると停止の指令が送られ、**全身の力が抜けて倒れる**。非常時以外、立ったまま止めない。
+
+   ```bash
+   sudo systemctl stop ros2-g1-gear-sonic-bringup gear-sonic inspire-g1
+   ```
 2. **後半から始める。** ロボットを机の手前の縁から約 0.96 m に立たせ、PC の画面のある端末で実行する。
 
    ```bash
@@ -79,9 +87,9 @@
 
    0.001 は、2026-11-11 の録画で床までの距離がカメラの高さとほぼ合うことを確かめた値（1.31 m と約 1.27 m）。
 
-### 困ったとき：時計のずれ（事前チェックで `in the FUTURE` と出たときだけ）
+### 時計のずれ（サービスを起動したら測る）
 
-`/joint_states` の時刻は bringup を動かした機械の時計で付く。スクリプトを動かす PC より **0.1 秒を超えて進んでいると、計画・実行の前の検査で止まる**。2026-11-11 の録画では約 0.55 秒進んでいた。bringup もカメラもスクリプトも同じ PC で動かすなら、この作業は要らない。
+`/joint_states` の時刻は bringup を動かした機械の時計で付く。スクリプトを動かす PC より **0.1 秒を超えて進んでいると、計画・実行の前の検査で止まる**。2026-11-11 の録画では約 0.55 秒進んでいた。サービスの bringup は**ロボットの中**で動くので、研究室 PC でスクリプトを動かすときは確かめる。
 
 1. 研究室 PC の時計が正しいか見る。`System clock synchronized: yes` ならよい。
 
@@ -93,7 +101,7 @@
    ```bash
    r=$(ssh unitree@192.168.123.164 date +%s.%N); python3 -c "import time; print(f'robot - PC = {$r - time.time():+.2f} s')"
    ```
-3. ロボット側の時計を PC に合わせる。**bringup と `deploy.sh` を止め、ロボットが立っていない状態で行う**（動作中に時計を飛ばさない）。共用のロボットなので、管理している人に一言伝える。
+3. ロボット側の時計を PC に合わせる。**ロボットを吊り、上の `systemctl stop` でサービスを止めてから行う**（動作中に時計を飛ばさない）。合わせたら、もう一度サービスを起動する。共用のロボットなので、管理している人に一言伝える。
 
    ```bash
    ssh unitree@192.168.123.164
