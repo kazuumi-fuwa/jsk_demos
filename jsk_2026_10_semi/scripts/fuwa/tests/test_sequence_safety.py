@@ -344,10 +344,20 @@ def test_safe_pose_notes_the_table_but_refuses_other_contacts():
         pose.check_path(here, may_touch=('table',))
 
 
-def test_back_accepts_where_the_robot_really_ended():
-    from g1_measured_spread import came_back
-    start = {'left': [.546, .27, .15], 'right': [.546, -.27, .15]}
-    real = {'left': [.369, .273, .219], 'right': [.372, -.284, .184]}      # measured 2026-12-22, table top at -0.10
-    assert came_back(start, real, -.10)
-    assert not came_back(start, {**real, 'left': [.50, .27, .22]}, -.10)   # one hand still over the table
-    assert not came_back(start, {**real, 'left': [.37, .27, -.02]}, -.10)  # too low
+def test_back_goes_on_wherever_the_hands_ended():
+    from types import SimpleNamespace as NS
+    import g1_measured_spread as m
+    from g1_spread_cloth import ARMS, PELVIS, WAIST
+    names = [*ARMS, *WAIST, PELVIS]
+    state = NS(joint_state=NS(name=names, position=[0.] * len(names)))
+    walk = yaml.safe_load((ROOT / 'config/spread_walk.yaml').read_text())
+    session = m.WalkSession.__new__(m.WalkSession)
+    session.cfg = {'planning': {'pelvis_height': {'tolerance': .01}, 'position_tolerance': .01}}
+    session.check, session.execute = {**m.loose_check(m.execution_check(walk), walk), 'settle_timeout_s': 0.}, 'hardware'
+    session.node = NS(fk=lambda *_: ({'left': [.128, 0., 0.]}, {'left': [0., 0., 0., 1.]}))
+    session.fresh = lambda: (state, {})
+    session.spin = session.require_scene = session.show = lambda *a, **k: None
+    goal = (state, {'left': [0., 0., 0.]}, {'left': [0., 0., 0., 1.]}, 0.)
+    assert session.settle(*goal, anywhere=True)[2]['grasp_error_m'] == pytest.approx(.128)
+    with pytest.raises(ValueError, match='Endpoint mismatch'):
+        session.settle(*goal)
