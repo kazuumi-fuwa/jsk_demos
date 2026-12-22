@@ -349,6 +349,31 @@ def correction_distance(text, nominal):
     return round(value - nominal, 4)
 
 
+def bend_through(trajectory, middle):
+    """Bend a straight joint-space motion so that it passes through the joints `middle` halfway.
+    Start, end and timing stay as they are. False (nothing changed) if the motion is not straight."""
+    import numpy as np
+    names, points = list(trajectory.joint_names), trajectory.points
+    first, last = np.array(points[0].positions), np.array(points[-1].positions)
+    delta = last - first
+    length2 = float(delta @ delta)
+    if length2 < 1e-4:
+        return False
+    share = [float((np.array(p.positions) - first) @ delta) / length2 for p in points]
+    if max(np.abs(np.array(p.positions) - first - u * delta).max() for p, u in zip(points, share)) > .005:
+        return False
+    bump = np.array([middle.get(n, (a + b) / 2) - (a + b) / 2 for n, a, b in zip(names, first, last)])
+    for p, u in zip(points, share):
+        speed = float(np.array(p.velocities) @ delta) / length2 if p.velocities else 0.
+        gain = float(np.array(p.accelerations) @ delta) / length2 if p.accelerations else 0.
+        p.positions = (np.array(p.positions) + 4 * u * (1 - u) * bump).tolist()
+        if p.velocities:
+            p.velocities = (np.array(p.velocities) + 4 * (1 - 2 * u) * speed * bump).tolist()
+        if p.accelerations:
+            p.accelerations = (np.array(p.accelerations) + (4 * (1 - 2 * u) * gain - 8 * speed ** 2) * bump).tolist()
+    return True
+
+
 MOVE_TABLE = {
     'SPREAD': '机をロボットの方へ寄せてください。目安は腰の中心から机の縁まで 15〜20 cm。ロボットに当てないこと。',
     'BACK': '机をロボットから離してください。腰の中心から机の縁まで 70 cm 以上。上げた手に当てないこと。',
@@ -506,6 +531,8 @@ class WalkSession:
         result = plan_return(cfg, cfg['initial_target'], state, waist, joints, node.plan_one,
                              lambda *_: None, stage=label)
         stretch_trajectory(result, self.opt['time_stretch'])
+        if self.loose and goals is not None:
+            self.keep_hands_in_line(result, state, start_xyz, goals)
         check_plan_result(cfg, state, waist, result)
         row = {'name': label, 'duration_s': check_trajectory(result.planned_trajectory.joint_trajectory)}
         if goals is None:
@@ -527,6 +554,22 @@ class WalkSession:
             print(f'{label} max deviation {deviation:.5f} m, spacing {min(spacing):.5f}..{max(spacing):.5f} m',
                   flush=True)
         return result, row
+
+    def keep_hands_in_line(self, result, state, start_xyz, goals):
+        """A straight joint-space motion swings the hands outward on the way: 58.5 cm apart from 56 cm at the start,
+        so every plan was refused (robot, 2026-12-22). Lead it through the middle of the straight hand path instead.
+        The bent path goes through all the checks that follow."""
+        from g1_spread_cloth import ARMS
+        traj = result.planned_trajectory.joint_trajectory
+        start = joint_values(state)
+        halfway = {**start, **{n: (a + b) / 2 for n, a, b in
+                               zip(traj.joint_names, traj.points[0].positions, traj.points[-1].positions)}}
+        points = {side: [(a + b) / 2 for a, b in zip(start_xyz[side], goals[side])] for side in goals}
+        try:
+            joints, _ = self.solve(halfway, [None, None, halfway['waist_pitch_joint']], points=points)
+        except ValueError:
+            return
+        bend_through(traj, {n: joints[n] for n in ARMS})
 
     def fresh(self):
         self.node.joints.clear()

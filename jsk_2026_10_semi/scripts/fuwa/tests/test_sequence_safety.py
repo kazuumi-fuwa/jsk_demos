@@ -369,3 +369,25 @@ def test_table_notice_only_where_the_operator_moves_the_table():
     assert '寄せて' in table_notice(seq, 'SPREAD') and '離して' in table_notice(seq, 'BACK')
     assert not any(table_notice(seq, label) for label in ('PREPARE', 'LOWER', 'RAISE'))
     assert table_notice({}, 'SPREAD') == '' and table_notice({**seq, 'no_cloth': True}, 'BACK') == ''
+
+
+def test_bent_motion_keeps_its_ends_and_timing_and_matches_its_velocities():
+    import numpy as np
+    from types import SimpleNamespace as NS
+    from g1_measured_spread import bend_through
+    a, d, T = np.array([.1, -.4]), np.array([.8, .3]), 2.
+    def point(t):          # smooth straight motion from a to a + d
+        u = t / T
+        return NS(positions=(a + d * (3 * u**2 - 2 * u**3)).tolist(), velocities=(d * (6 * u - 6 * u**2) / T).tolist(),
+                  accelerations=(d * (6 - 12 * u) / T**2).tolist())
+    times = np.linspace(0, T, 401)
+    traj = NS(joint_names=['p', 'q'], points=[point(t) for t in times])
+    assert bend_through(traj, {'q': -.15})
+    q = np.array([p.positions for p in traj.points])
+    v = np.array([p.velocities for p in traj.points])
+    acc = np.array([p.accelerations for p in traj.points])
+    assert np.allclose(q[0], a) and np.allclose(q[-1], a + d) and np.allclose(q[200], [.5, -.15])
+    assert np.abs(np.gradient(q, times, axis=0) - v)[1:-1].max() < 1e-3
+    assert np.abs(np.gradient(v, times, axis=0) - acc)[1:-1].max() < 1e-2
+    crooked = NS(joint_names=['p', 'q'], points=[NS(positions=x, velocities=[], accelerations=[]) for x in ([0., 0.], [.5, .2], [1., 0.])])
+    assert not bend_through(crooked, {'q': 1.}) and crooked.points[1].positions == [.5, .2]
